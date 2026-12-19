@@ -1,0 +1,185 @@
+# 安装 / 还原 / 路径调整
+
+> 这是**本机（Tatsukini）已调好的 HoshinoOS 主题的备份与复现步骤**。脚本按 1920×1080 与
+> `C:\Users\tatsukini\Desktop\HoshinoOS` 写死；换机器/分辨率/用户名请按“路径与分辨率”修改。
+> 需要管理员权限（Windhawk、计划任务、注册表、任务栏操作）。
+
+## 0. 先决条件
+
+| 工具 | 本机版本/路径 | 必需性 |
+| --- | --- | --- |
+| Windows 11 25H2（Build 26200.9711） | 1920×1080 显示 | 必需 |
+| Windhawk v2.0 beta 1 | `C:\Program Files\Windhawk\windhawk-cli.exe` | 大栏/开始菜单/资源管理器主题必需 |
+| Zebar 3.3.1 | `C:\Program Files\glzr.io\Zebar\zebar.exe` | 顶栏 + 小 Dock 必需 |
+| Python 3.12 | `C:\Users\tatsukini\AppData\Local\Programs\Python\Python312\python.exe` | 声音服务（可选） |
+| Flow Launcher 2.1.4（可选） | `Alt+Space` | 替代 Win 启动器；非必需 |
+| 可选工具 | EarTrumpet、Auto Dark Mode、WinDynamicDesktop | 不影响主题；见冲突审计 |
+
+**不要**与以下工具同时用：TranslucentTB（XAML diagnostics 冲突）、ExplorerBgTool / ExplorerPatcher / StartAllBack 等注入 Explorer 的工具（见 [THIRD_PARTY_AND_CONFLICTS.md](THIRD_PARTY_AND_CONFLICTS.md)）。
+
+## 1. 放置项目
+
+默认路径（脚本写死）：
+
+```text
+C:\Users\tatsukini\Desktop\HoshinoOS
+```
+
+可直接把本仓库内容复制/解压到该目录（或保留仓库名并在下文所有位置替换路径）。
+
+要改到别的路径/用户名，至少改：
+
+- `tools\shell-start.ps1`、`apply-taskbar-style.ps1`、`topbar-autohide.ps1`、`shell-stop.ps1`、`rollback-shell.ps1`、`hoshino-wallpaper.ps1`、`desktop-icons.ps1`、`taskbar-hide.ps1`、`start-shell.ps1` 里的 `$root` / `C:\Users\tatsukini\Desktop\HoshinoOS`。
+- `tools\shell-start.ps1` 里 `$zebar` 与 `$python` 路径。
+- `tools\taskbar-styler-settings.json` 中 `hoshino_halo.png` 的绝对路径（若换目录）。
+- 计划任务 `HoshinoOS Shell` / `HoshinoOS Wallpaper` 的脚本路径。
+- 壁纸/图片路径（`hoshino-wallpaper.ps1` 内部；未随仓库提供的个人壁纸）。
+
+分辨率/坐标常量：
+
+- `topbar-autohide.ps1`：`CursorAtTop/Bottom` 的 `GetSystemMetrics` 自适应屏幕；但 `inBottomArea` 的 `920`、Dock 回退矩形、`FillMaximizedWindows` 的全屏尺寸、`ExtendWindowsToBottom` 的 `1000..1079` 等基于 1080 高；`zebar\hoshinoos\zpack.json` 的 `bar` 42px/100%、`dock` 436×104、`offsetY -48px` 基于 1920×1080。请按实际屏幕调整。
+- `DockRect()` 回退值是 `742,928,1178,1032`（旧位置）；实际 dock 现在 `742,976,436×104`，正常会用 GetWindowRect 读实际值。
+
+## 2. 部署 Zebar 组件
+
+```powershell
+$src = 'C:\Users\tatsukini\Desktop\HoshinoOS\zebar\hoshinoos'
+$dst = Join-Path $env:USERPROFILE '.glzr\zebar\hoshinoos'
+New-Item -ItemType Directory -Force -Path $dst | Out-Null
+Copy-Item (Join-Path $src '*') $dst -Recurse -Force
+```
+
+`zpack.json` 需要包含 `assets/*.png`（已包含）；`hoshino_halo.png` 需在 `assets/` 下。
+
+## 3. Windhawk 模组与设置
+
+### 3.1 安装模组（Windhawk → 商店 / CLI）
+
+启用列表（版本见 `windhawk/mods-list.json`）：
+
+```text
+windows-11-taskbar-styler        1.11.2   ← 大栏 DockLike + HoshinoOS 配色 + 光环 Start
+taskbar-clock-customization      1.8.1    ← HH:mm / MM.dd
+auto-custom-titlebar-colors      1.2.0
+caption-buttons-customizer       1.1
+remove-shortcut-arrows           2.1.0
+windows-11-file-explorer-styler  1.7.2
+windows-11-notification-center-styler 1.8
+windows-11-start-menu-styler     1.8
+```
+
+保持停用：`disable-windows-shortcuts`、`taskbar-icon-size`、`taskbar-labels`、`taskbar-dock-animation`。
+
+### 3.2 导入备份 / 应用设置
+
+方式 A（推荐，最少手工）：
+
+```powershell
+# 先看导出归档清单（可选）
+& 'C:\Program Files\Windhawk\windhawk-cli.exe' data inspect 'C:\Users\tatsukini\Desktop\HoshinoOS\windhawk\hoshinoos-windhawk-userdata.json' --json
+
+# 导入（会写入 Windhawk 应用设置与各模组设置；会覆盖现有这些 mod 的配置）
+& 'C:\Program Files\Windhawk\windhawk-cli.exe' data import 'C:\Users\tatsukini\Desktop\HoshinoOS\windhawk\hoshinoos-windhawk-userdata.json' --yes
+```
+
+> ⚠️ `hoshinoos-windhawk-userdata.json` 是 `windhawk-cli data export` 生成的 **JSON 文本**（不是 zip）。
+> 导入可能受 Windhawk 版本影响；若失败，用方式 B。
+
+方式 B（手动）：
+
+```powershell
+$cli = 'C:\Program Files\Windhawk\windhawk-cli.exe'
+# 1) 写入 Taskbar Styler 设置并启用
+& $cli --json mod settings write windows-11-taskbar-styler 'C:\Users\tatsukini\Desktop\HoshinoOS\tools\taskbar-styler-settings.json'
+& $cli --json mod enable windows-11-taskbar-styler
+# 2) 时钟
+& $cli --json mod enable taskbar-clock-customization
+& $cli --json mod settings set taskbar-clock-customization ShowSeconds=0 "TimeFormat=HH':'mm" "DateFormat=MM'.'dd" TopLine=%time% BottomLine=%date%
+# 3) 恢复 Win 键
+& $cli --json mod disable disable-windows-shortcuts
+# 4) 其余主题模组
+foreach($m in 'auto-custom-titlebar-colors','caption-buttons-customizer','remove-shortcut-arrows','windows-11-file-explorer-styler','windows-11-notification-center-styler','windows-11-start-menu-styler'){ & $cli --json mod enable $m }
+```
+
+或直接以管理员运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\tatsukini\Desktop\HoshinoOS\tools\apply-taskbar-style.ps1'
+```
+
+它会写入 `taskbar-styler-settings.json`、启用 Taskbar Styler + 时钟、停用 `disable-windows-shortcuts`、设置时钟格式；其余 6 个模组需自行启用（或由备份导入/手动打开）。
+`windhawk/HoshinoOS-Taskbar-Styler.settings.json` 是设置文件副本；`windhawk/*.runtime.json` 是运行态快照，可供对照。
+
+## 4. 处理冲突工具
+
+- **TranslucentTB**：设置 → 启动应用 → 关闭；或结束进程 + 将 StartupTask State 设为 1（见冲突审计文档）。**不要**与 Taskbar Styler 同开。
+- **ExplorerBgTool**：如已安装，建议反注册 DLL（`regsvr32 /u /s "…\ExplorerBgTool.dll"`，并删除对应 CLSID 键）或至少不在开机启动；它与 Windhawk 的 Explorer 注入可能冲突。
+- **ExplorerPatcher**：确认 `C:\Windows\dxgi.dll`、`ExplorerPatcher*.dll` 不存在；若存在旧计划任务 `CreateExplorerShellUnelevatedTask`，禁用/删除。
+
+## 5. 声音服务（可选）
+
+```powershell
+$py = 'C:\Users\tatsukini\AppData\Local\Programs\Python\Python312\python.exe'
+Start-Process $py -ArgumentList @('C:\Users\tatsukini\Desktop\HoshinoOS\daemon\soundd.py','--startup') -WorkingDirectory 'C:\Users\tatsukini\Desktop\HoshinoOS\daemon' -WindowStyle Hidden
+```
+
+`shell-start.ps1` 会自动尝试启动（若 57822 未监听）。`sounds/events.json` 定义事件→音效。
+
+## 6. 计划任务
+
+以**最高权限**注册（登录触发）；`HoshinoOS Shell` 必需：
+
+```powershell
+$root = 'C:\Users\tatsukini\Desktop\HoshinoOS'
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\tools\start-shell.ps1`""
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+Register-ScheduledTask -TaskName 'HoshinoOS Shell' -Action $action -Trigger $trigger -Principal $principal -Force
+
+# 可选：壁纸轮换任务（hoshino-wallpaper.ps1 -Next）
+$wa = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\tools\hoshino-wallpaper.ps1`" -Next"
+Register-ScheduledTask -TaskName 'HoshinoOS Wallpaper' -Action $wa -Principal $principal -Force
+```
+
+也可手动运行 `tools\shell-start.ps1` 立即应用（会重启 Zebar/dock/bar、autohide，可能影响当前会话）。
+
+## 7. 首次验证（重要）
+
+1. **重启 Windows 一次**（让任务栏以正常渲染状态启动；本机的原生任务栏只有在全新登录后的首次渲染可靠）。
+2. 登录后等 10~30s 让 `HoshinoOS Shell` 跑完（`docs\autohide.log` 出现 `autohide v0.11 start`）。
+3. 预期：
+   - 顶栏：无最大化且顶部无窗口时显示；有窗口占据顶部/最大化时隐藏；鼠标到最顶可唤出。
+   - 小 Dock：默认隐藏；鼠标到最底出现，移开 450ms 隐藏。
+   - 按 **Win** → 开始菜单 + 大栏（小 Dock 隐藏、触底不出）；再按 Win 或点外面 → 大栏消失、小 Dock 自动隐藏。
+   - 最大化窗口铺满 0..1080、无底部空白；workarea 不再横跳（日志无新的 `workarea top=` 行）。
+4. 若大栏不出现：看 `docs\autohide.log`：
+   - `start=True ... big=True tb=True` → 触发成功但任务栏没有绘制（会话渲染损坏 → 重启 Windows；不要重启 Explorer 硬修）。
+   - `start=False` → 开始菜单识别问题（查看当前 Win 版本开始菜单承载进程是否还是 SearchHost；`StartMenuVisible`/`StartHostForeground` 需要相应调整）。
+   - 若看到 `_typeerr.log` 的 `Add-Type : 系统找不到指定的路径` → 开机 TEMP 未就绪，确认脚本里的 TEMP 修复生效/改成自己的本地 Temp。
+
+## 8. 回滚 / 卸载
+
+```powershell
+# 停掉外壳（autohide / Zebar / 声音 / AHK），隐藏底栏、恢复图标等
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\tatsukini\Desktop\HoshinoOS\tools\shell-stop.ps1'
+# 或更完整的回滚
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\tatsukini\Desktop\HoshinoOS\tools\rollback-shell.ps1'
+```
+
+- 取消计划任务：`Unregister-ScheduledTask -TaskName 'HoshinoOS Shell' -Confirm:$false`（与 `HoshinoOS Wallpaper`）。
+- Windhawk：把启用的模组全部关掉/卸载（`disable-windows-shortcuts` 等可恢复默认）；删除 `windhawk-cli data import` 的备份文件即可恢复导入前状态（如有）。
+- Zebar：删除 `%USERPROFILE%\.glzr\zebar\hoshinoos`；关闭 Zebar 自启（本机由计划任务启动，不会单独自启）。
+- 任务栏还原：`tools\taskbar-hide.ps1 -Action show`；若任务栏被 layered 隐藏，重启/运行 `shell-stop.ps1` 会处理。
+- 已卸载的冲突工具（TranslucentTB / ExplorerBgTool）：本仓库不包含它们的安装包/备份；需要时请从原安装来源重新安装（并记得再次排除冲突）。
+
+## 9. 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 任务栏/大栏全空白，但 `big=True, tb=True` | 本会话任务栏 XAML 渲染损坏（通常是多次重启 Explorer 或曾 ShowWindow 隐藏导致）。重启 Windows；不要用重启 Explorer 试图修复。 |
+| autohide 没起来、日志停在旧时间 | `docs\_typeerr.log`；多为开机 TEMP（`O:\Temp`）未就绪。已内置 TEMP 修复；排查是否用了旧脚本。 |
+| 大栏检测始终 False | 确认 Win11 的 Start 面板承载进程（本机 SearchHost）；看 `StartMenuVisible`/`StartHostForeground` 的进程名；必要时把新进程名加进去。 |
+| workarea 在 1032↔1080 跳 | 旧版 autohide 的 SetWorkArea 重试；v0.17 已删除。确认运行的是最新 `topbar-autohide.ps1`。 |
+| 最大化窗口底部有空白 | 确认 v0.17 的 `FillMaximizedWindows(1080)` 每轮在跑（日志 `fill-screen normal windows: N`）；若是旧窗口（不是 zoomed），用 `ExtendWindowsToBottom` 覆盖普通窗口。 |
+| 顶栏压住标题栏/拖不动 | 顶栏规则基于 `TopRegionBlocked(42)`：窗口进入顶部 42px 时自动隐藏；若某类窗口未被识别为普通窗口（toolwindow/特殊类），需加到/移除排除列表。 |
+| Win 键没反应 | 看 Windhawk 是否启用了 `disable-windows-shortcuts`（必须 disabled）；本主题不启动 AHK。 |

@@ -1,0 +1,212 @@
+# HoshinoOS Shell — GlazeWM config (v3.10.1)
+# Installed copy: C:\Users\tatsukini\.glzr\glazewm\config.yaml
+# Theme: deep-night teal glass, 1px cyan focus border, rounded corners.
+
+general:
+  startup_commands: []\n  shutdown_commands:
+    - 'shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:/Users/tatsukini/Desktop/HoshinoOS/tools/shell-stop.ps1"'
+  focus_follows_cursor: false
+  toggle_workspace_on_refocus: true
+  cursor_jump:
+    enabled: false
+    trigger: 'monitor_focus'
+  hide_method: 'cloak'
+  show_all_in_taskbar: false
+
+gaps:
+  scale_with_dpi: true
+  inner_gap: '10px'
+  outer_gap:
+    top: '54px'
+    right: '14px'
+    bottom: '84px'
+    left: '14px'
+
+window_effects:
+  focused_window:
+    border:
+      enabled: true
+      color: '#5FD4DF'
+    hide_title_bar:
+      enabled: false
+    corner_style:
+      enabled: true
+      style: 'rounded'
+    transparency:
+      enabled: false
+      opacity: '95%'
+  other_windows:
+    border:
+      enabled: true
+      color: '#234650'
+    hide_title_bar:
+      enabled: false
+    corner_style:
+      enabled: true
+      style: 'rounded'
+    transparency:
+      enabled: false
+      opacity: '95%'
+
+window_behavior:
+  # HoshinoOS is floating-first: new windows open as free-floating, NOT auto-tiled.
+  # Tiling is opt-in via Alt+T or Alt+Shift+Space (toggle-floating).
+  initial_state: 'floating'
+  state_defaults:
+    floating:
+      # Let Windows place floating windows; do not auto-center / auto-arrange them.
+      centered: false
+      shown_on_top: false
+    fullscreen:
+      maximized: false
+      shown_on_top: false
+
+workspaces:
+  - name: '1'
+    display_name: 'MAIN'
+  - name: '2'
+    display_name: 'WEB'
+  - name: '3'
+    display_name: 'WORK'
+  - name: '4'
+    display_name: 'MEDIA'
+  - name: '5'
+    display_name: 'CHAT'
+
+window_rules:
+  - commands: ['ignore']
+    match:
+      # own shell / overlays / tray tools
+      - window_process: { equals: 'zebar' }
+      - window_process: { equals: 'Flow.Launcher' }
+      - window_process: { equals: 'QuickLook' }
+      - window_process: { equals: 'windhawk' }
+      - window_process: { equals: 'windhawk-ui' }
+      - window_process: { equals: 'AutoDarkModeSvc' }
+      - window_process: { equals: 'wallpaper32' }
+      - window_process: { equals: 'TextInputHost' }
+      - window_process: { equals: 'ShellExperienceHost' }
+      - window_process: { equals: 'SearchHost' }
+      - window_process: { equals: 'StartMenuExperienceHost' }
+      - window_process: { equals: 'LockApp' }
+      # games: never tile / never take focus from fullscreen
+      - window_process: { equals: 'cs2' }
+      - window_process: { equals: 'TslGame' }
+      - window_process: { equals: 'TslGame_BE' }
+      - window_process: { equals: 'PUBG' }
+      - window_process: { equals: 'ExecGame' }
+      - window_process: { equals: 'EADesktop' }
+      - window_process: { equals: 'steamwebhelper' }
+      # common dialogs / temp pickers
+      - window_class: { equals: '#32770' }
+      - window_title: { regex: '^(打开|另存为|Open|Save As|浏览文件夹|选择文件夹)' }
+  # file pickers / small utility dialogs stay floating & centered
+  - commands: ['set-floating --centered']
+    match:
+      - window_process: { equals: 'QuickLook' }
+      - window_title: { regex: '^(文件资源管理器选项|文件夹选项|运行)$' }
+  # Settings & Control Panel: floating compact is nicer than a half tile
+  - commands: ['set-floating --centered']
+    match:
+      - window_process: { equals: 'SystemSettings' }
+      - window_process: { equals: 'ApplicationFrameHost' }
+      - window_class: { equals: 'CabinetWClass' }
+        window_title: { regex: '^(设置|Settings|控制面板|Control Panel)$' }
+
+binding_modes:
+  - name: 'resize'
+    keybindings:
+      - commands: ['resize --width -2%']
+        bindings: ['h', 'left']
+      - commands: ['resize --width +2%']
+        bindings: ['l', 'right']
+      - commands: ['resize --height +2%']
+        bindings: ['k', 'up']
+      - commands: ['resize --height -2%']
+        bindings: ['j', 'down']
+      - commands: ['wm-disable-binding-mode --name resize']
+        bindings: ['escape', 'enter', 'alt+r']
+
+keybindings:
+  # focus
+  - commands: ['focus --direction left']
+    bindings: ['alt+h', 'alt+left']
+  - commands: ['focus --direction right']
+    bindings: ['alt+l', 'alt+right']
+  - commands: ['focus --direction up']
+    bindings: ['alt+k', 'alt+up']
+  - commands: ['focus --direction down']
+    bindings: ['alt+j', 'alt+down']
+  # move window
+  - commands: ['move --direction left']
+    bindings: ['alt+shift+h', 'alt+shift+left']
+  - commands: ['move --direction right']
+    bindings: ['alt+shift+l', 'alt+shift+right']
+  - commands: ['move --direction up']
+    bindings: ['alt+shift+k', 'alt+shift+up']
+  - commands: ['move --direction down']
+    bindings: ['alt+shift+j', 'alt+shift+down']
+  # resize
+  - commands: ['resize --width -2%']
+    bindings: ['alt+u']
+  - commands: ['resize --width +2%']
+    bindings: ['alt+p']
+  - commands: ['resize --height -2%']
+    bindings: ['alt+o']
+  - commands: ['resize --height +2%']
+    bindings: ['alt+i']
+  - commands: ['wm-enable-binding-mode --name resize']
+    bindings: ['alt+r']
+  # WM mode
+  - commands: ['wm-toggle-pause']
+    bindings: ['alt+shift+p']
+  - commands: ['toggle-tiling-direction']
+    bindings: ['alt+v']
+  - commands: ['toggle-floating --centered']
+    bindings: ['alt+shift+space']
+  - commands: ['toggle-tiling']
+    bindings: ['alt+t']
+  - commands: ['toggle-fullscreen']
+    bindings: ['alt+f']
+  - commands: ['toggle-minimized']
+    bindings: ['alt+m']
+  - commands: ['close']
+    bindings: ['alt+shift+q']
+  - commands: ['wm-exit']
+    bindings: ['alt+shift+e']
+  - commands: ['wm-reload-config']
+    bindings: ['alt+shift+r']
+  - commands: ['wm-redraw']
+    bindings: ['alt+shift+w']
+  # workspace navigation
+  - commands: ['focus --next-active-workspace']
+    bindings: ['alt+s']
+  - commands: ['focus --prev-active-workspace']
+    bindings: ['alt+a']
+  - commands: ['focus --recent-workspace']
+    bindings: ['alt+d']
+  - commands: ['focus --workspace 1']
+    bindings: ['alt+1']
+  - commands: ['focus --workspace 2']
+    bindings: ['alt+2']
+  - commands: ['focus --workspace 3']
+    bindings: ['alt+3']
+  - commands: ['focus --workspace 4']
+    bindings: ['alt+4']
+  - commands: ['focus --workspace 5']
+    bindings: ['alt+5']
+  # move window to workspace
+  - commands: ['move --workspace 1', 'focus --workspace 1']
+    bindings: ['alt+shift+1']
+  - commands: ['move --workspace 2', 'focus --workspace 2']
+    bindings: ['alt+shift+2']
+  - commands: ['move --workspace 3', 'focus --workspace 3']
+    bindings: ['alt+shift+3']
+  - commands: ['move --workspace 4', 'focus --workspace 4']
+    bindings: ['alt+shift+4']
+  - commands: ['move --workspace 5', 'focus --workspace 5']
+    bindings: ['alt+shift+5']
+  # terminal shortcut
+  - commands: ['shell-exec wt']
+    bindings: ['alt+enter']
+  # NOTE: Alt+Space is intentionally NOT bound here; Flow Launcher owns it.

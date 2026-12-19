@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HoshinoOS — Dock</title>
+<style>
+  :root {
+    --ink: #E8F6F7;
+    --muted: #8FB2BA;
+    --dim: #5D7D85;
+    --cyan: #5FD4DF;
+    --pink: #FF9EB5;
+    --gold: #FFD37A;
+    --stroke: rgba(126, 218, 228, 0.28);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+    font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .wrap {
+    height: 100%; width: 100%;
+    display: flex; align-items: flex-end; justify-content: center;
+    padding: 8px 0 6px;
+  }
+  .dock {
+    position: relative;
+    height: 58px;
+    padding: 0 10px;
+    display: inline-flex; align-items: center; gap: 5px;
+    border-radius: 20px;
+    border: 1px solid var(--stroke);
+    background: linear-gradient(180deg, rgba(13, 40, 52, 0.88) 0%, rgba(6, 21, 31, 0.84) 100%);
+    backdrop-filter: blur(26px) saturate(140%);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    box-shadow: 0 16px 44px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.10), 0 0 0 1px rgba(0,0,0,.2);
+  }
+  .dock::before {
+    content: ""; position: absolute; left: 22px; right: 22px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(160,240,245,.46), rgba(255,158,181,.25), transparent);
+    pointer-events: none;
+  }
+  .tile {
+    position: relative;
+    width: 42px; height: 42px;
+    border-radius: 12px;
+    border: 1px solid rgba(132, 220, 230, 0.20);
+    background: linear-gradient(145deg, rgba(27, 67, 80, 0.86) 0%, rgba(9, 29, 40, 0.92) 100%);
+    color: #BFEAF0;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 4px 10px rgba(0,0,0,.22);
+    transition: transform .16s cubic-bezier(.2,.8,.2,1), border-color .16s ease, box-shadow .16s ease, color .16s ease, background .16s ease;
+    padding: 0;
+  }
+  .tile svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+  .tile:hover {
+    transform: translateY(-4px);
+    color: #F4FFFF;
+    border-color: rgba(95, 212, 223, 0.62);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 10px 22px rgba(0,0,0,.38), 0 0 18px rgba(95,212,223,.18);
+  }
+  .tile:active { transform: translateY(-1px) scale(.97); }
+  .tile.accent {
+    color: #FFE3EA;
+    background: linear-gradient(145deg, rgba(255, 158, 181, 0.36) 0%, rgba(45, 34, 52, 0.94) 100%);
+    border-color: rgba(255, 158, 181, 0.42);
+  }
+  .tile.accent:hover {
+    border-color: rgba(255, 158, 181, 0.78);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 10px 22px rgba(0,0,0,.38), 0 0 20px rgba(255,158,181,.25);
+  }
+  .tile::after {
+    content: attr(data-label);
+    position: absolute; left: 50%; bottom: calc(100% + 11px);
+    transform: translateX(-50%) translateY(4px);
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(126,218,228,.26);
+    background: rgba(7, 22, 32, 0.94);
+    color: #E8F6F7;
+    font-size: 10px; letter-spacing: .06em; white-space: nowrap;
+    opacity: 0; pointer-events: none;
+    transition: opacity .14s ease, transform .14s ease;
+    box-shadow: 0 8px 20px rgba(0,0,0,.35);
+  }
+  .tile:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .sep { width: 1px; height: 24px; margin: 0 4px; background: linear-gradient(180deg, transparent, rgba(126,218,228,.28), transparent); }
+  .indicator {
+    position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+    width: 14px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--pink), transparent);
+    opacity: .75;
+  }
+  .tile:hover .indicator { opacity: 1; box-shadow: 0 0 8px rgba(255,158,181,.8); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="dock" id="dock" aria-label="Hoshino launcher dock"></div>
+  </div>
+
+<script type="module">
+window.addEventListener('contextmenu', (e) => e.preventDefault()); // no WebView/browser menu on HoshinoOS surfaces
+import { shellExec } from './zebar.js';
+
+const ICONS = {
+  flow: '<svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.1"/><path d="M15.4 15.4 21 21"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M3.6 11.3 12 4.3l8.4 7"/><path d="M5.7 9.6V20h12.6V9.6"/><path d="M9.8 20v-5.5h4.4V20"/></svg>',
+  edge: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M3.9 9.5h16.2M3.9 14.5h16.2"/><path d="M12 3.8c2.5 2.7 3.8 5.5 3.8 8.2s-1.3 5.5-3.8 8.2c-2.5-2.7-3.8-5.5-3.8-8.2S9.5 6.5 12 3.8Z"/></svg>',
+  terminal: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="m7.3 9.2 3.1 3-3.1 3M12.6 15.2h4.1"/></svg>',
+  music: '<svg viewBox="0 0 24 24"><path d="M9 17.2V5.8l9.8-2.1v11.2"/><circle cx="6.9" cy="17.3" r="2.1"/><circle cx="16.7" cy="15.2" r="2.1"/></svg>',
+  settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg>',
+  hoshino: '<svg viewBox="0 0 24 24"><path d="M12 2.9 14.5 9.5 21.1 12l-6.6 2.5L12 21.1 9.5 14.5 2.9 12l6.6-2.5Z"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>'
+};
+
+const FLOW = 'C:\\Users\\tatsukini\\AppData\\Local\\FlowLauncher\\app-2.1.4\\Flow.Launcher.exe';
+const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const MUSIC = 'C:\\Program Files\\NetEase\\CloudMusic\\cloudmusic.exe';
+const HOSHINO = 'C:\\Users\\tatsukini\\Pictures\\Hoshino\\Gallery\\index.html';
+
+const APPS = [
+  { id:'flow', label:'Flow Launcher · Alt+Space', cls:'accent' },
+  { id:'home', label:'文件资源管理器 · Home' },
+  { id:'edge', label:'Microsoft Edge' },
+  { id:'terminal', label:'WezTerm · HoshinoOS' },
+  { sep:true },
+  { id:'music', label:'网易云音乐' },
+  { id:'settings', label:'Windows 设置' },
+  { id:'hoshino', label:'Hoshino Gallery · 18' }
+];
+
+async function play(event) {
+  try { await fetch('http://127.0.0.1:57822/play?event=' + encodeURIComponent(event), { method:'GET', cache:'no-store' }); } catch (_) {}
+}
+
+async function launch(id) {
+  try {
+    if (id === 'flow') await shellExec('explorer.exe', [FLOW]);
+    else if (id === 'home') await shellExec('explorer.exe', []);
+    else if (id === 'edge') await shellExec('explorer.exe', [EDGE]);
+    else if (id === 'terminal') await shellExec('explorer.exe', ['C:\\Users\\tatsukini\\AppData\\Local\\Programs\\WezTerm\\wezterm-gui.exe']);
+    else if (id === 'music') await shellExec('explorer.exe', [MUSIC]);
+    else if (id === 'settings') await shellExec('explorer.exe', ['ms-settings:']);
+    else if (id === 'hoshino') await shellExec('explorer.exe', [HOSHINO]);
+    play(app.id === 'flow' ? 'ui.click' : 'app.launch');
+  } catch (e) {
+    console.error('Hoshino Dock launch failed:', id, e);
+    play('ui.error');
+  }
+}
+
+const dock = document.getElementById('dock');
+for (const app of APPS) {
+  if (app.sep) {
+    const s = document.createElement('div'); s.className = 'sep'; dock.appendChild(s); continue;
+  }
+  const b = document.createElement('button');
+  b.className = 'tile' + (app.cls ? ' ' + app.cls : '');
+  b.type = 'button';
+  b.dataset.label = app.label;
+  b.setAttribute('aria-label', app.label);
+  b.innerHTML = ICONS[app.id] + '<span class="indicator"></span>';
+  b.addEventListener('click', () => launch(app.id));
+  b.addEventListener('mouseenter', () => play('ui.hover'));
+  dock.appendChild(b);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+# CHANGELOG
+
+本主题在 2026-12-19 晚 ~ 2026-12-20 凌晨集中开发。这里保留主要版本节点（完整开发日志未入库）。
+
+## v0.17 — 2026-12-20 01:54（当前）
+
+- **修复 workarea 在 1032↔1080 横跳**：不再调用/重试 `SetWorkArea`（AppBar 会把 1080 拉回 1032，重试导致横跳）。
+- **最大化窗口不再留白**：新增 `FillMaximizedWindows(1080)`——每轮把真正 `WS_MAXIMIZE` 窗口 `SW_RESTORE` 后设为普通窗口 `0,0,1920,1080`，避免被吸附到 1032（实际只到 1040）；`HasMaximizedWindow()` 继续把全屏普通窗口视为最大化。普通窗口底边 1000..1079 仍延伸到底。
+- 用户确认：**大栏 + 小 Dock 功能成功**；workarea 横跳修复。
+- 审计后清理：TranslucentTB 禁自启；ExplorerBgTool 反注册；ExplorerPatcher 残留任务禁用（详见 THIRD_PARTY_AND_CONFLICTS）。
+- 该版本发布到 GitHub（tag `v0.17`）。
+
+## v0.16 — 2026-12-20 01:38
+
+- 自定义化软件冲突审计与清理（见上）。
+- Explorer 重启后：任务栏如未 layered 且大栏应隐藏 → 自动重新 layered；workarea 被重置时重试设 1080（后被 v0.17 移除，避免横跳）。
+- 实测 workarea 仍可能被 AppBar 锁回 1032；Fit 保证窗口 1080。
+
+## v0.15 — 2026-12-20 01:33
+
+- 按用户要求「不用底部大栏可见就 1032，一直保持 1080」：尝试始终 1080，去掉大栏可见时 1032 分支。
+- **任务栏隐藏改为 WS_EX_LAYERED + WS_EX_TRANSPARENT + alpha=0**（不再 ShowWindow 隐藏/显示）——解决“大栏被触发了但任务栏 XAML 空白/不渲染”的问题。**首次大栏成功**。
+- `SetWorkArea(0,1080)` 一度成功（workarea 0,0,1920,1080），但 Explorer 重启后又被 AppBar 拉回 1032；引发后续横跳。
+
+## v0.14 — 2026-12-20 01:30
+
+- 发现本机 Win11 开始/搜索面板 = **SearchHost**（标题“搜索”），不是 StartMenuExperienceHost；`StartMenuVisible()` 改为 SearchHost / StartMenuExperienceHost 任一可见窗口即真；新增 `StartHostForeground()`（前台进程为 SearchHost/StartMenuExperienceHost 也真）。
+- 日志首次出现 `start=True ... big=True ... tb=True dock=False`——大栏触发逻辑正确；但当前会话任务栏因之前 ShowWindow 空白，画面仍看不到 → 引出 v0.15 layered 方案。
+- 停止浪费时间的窗口监测/OSK 测试，清理临时脚本。
+
+## v0.13 — 2026-12-20 01:19
+
+- 重启后 autohide 不启动的根因：`TEMP=O:\Temp` 开机瞬间未就绪 → `Add-Type: 系统找不到指定的路径` → 强制 `TEMP/TMP=C:\Users\tatsukini\AppData\Local\Temp`（shell-start 与 autohide）。
+- Windhawk 弹窗根因：TranslucentTB 的 `ExplorerTAP.dll` 抢 XAML diagnostics → 禁 TranslucentTB 自启、结束进程。
+- 重跑 shell 后 autohide 正常。
+
+## v0.12 — 2026-12-20 01:12
+
+- 小 Dock 回到底部原位 `742,976`（取消上移 48px）；**不再常驻**：无论是否最大化都自动隐藏，仅触底显示。
+- 图标恢复显示；底部空间放开（普通窗口延伸至 1080、最大化 fit 1080）。
+- 顶栏保持 v0.11 窗口规则。
+- DWM cloaked 过滤：UWP 关闭后仍 IsWindowVisible → 不再误判 topBlocked（Settings 案例）。
+
+## v0.11 — 2026-12-20 01:09
+
+- 按 0:40 反馈回到双模式互斥：大栏只在打开开始菜单时显示；小 Dock 强制隐藏且触底不出；Win 键原生开始菜单。
+- 顶栏规则：最大化窗口或顶部 42px 内有普通窗口 → 隐藏；鼠标到最顶或无最大化且顶部无窗口 → 显示。
+- 顶部 AppBar/工作区顶部 42 不可用 → 顶栏 auto-hide 避让；最初 1 秒截图的大栏+小 Dock 同显是 autohide 没启动的瞬态（v0.13 修）。
+- 大栏隐藏时曾用窗口延伸补底部空白；winrail 被移除（v0.9）；旧底衬/旧 AHK 保留但不再启动。
+
+## v0.10 — 2026-12-20 00:47
+
+- 曾尝试“大 Windows 栏常驻 + 顶栏只触顶 + 图标恢复”（用户要求解决底部空白/顶栏压标题栏/Win 键被 mod 禁用）。后续反馈要求 Win-only，被 v0.11/v0.12 取代。
+- `disable-windows-shortcuts` 停用 → Win 原生开始菜单；AHK 停用。
+
+## v0.9 — 2026-12-20 00:44
+
+- 去掉“啥都没有的大底栏”：彻底移除 winrail 底衬（不再启动）；用户接受底部暂时透明/延伸。
+- 自动隐藏修复：`ABM_SETSTATE(2)` 拉回被 auto-hide 收起（0,1078）的任务栏（0,1032）。
+
+## v0.8 — 2026-12-20 00:40
+
+- 按澄清：大栏与小 Dock 双模式互斥；小 Dock 原规则；Win 模式强制隐藏 Dock；Win→开始菜单 + 大栏；自绘光环替代星星开始图标（`hoshino_halo.png`）；禁用顶栏/Dock 浏览器右键菜单。
+
+## v0.7 — 2026-12-20 00:38
+
+- 尝试大栏常驻 + 常规 Dock 上移 48px 同时显示（后按 0:40 反馈回退）；`ShowWinbar`/ABM 保底；顶部 AppBar/SPI 顶部 42 不可用的结论；桌面图标隐藏（后恢复）。
+
+## v0.6 — 2026-12-20 00:34
+
+- 首次实现“常规 Dock + Win 键唤出原生 HoshinoOS 风格 Windows 栏”：winrail 覆盖原生栏、原生始终渲染、`ABM_SETSTATE` 修复 auto-hide；Taskbar Styler DockLike 主题成功渲染。
+
+## v0.1–v0.5 — 2026-12-19 晚
+
+- HoshinoOS Zebar 顶栏 / 悬浮 Dock；托盘/音量/时钟；声音事件总线 `soundd.py` + `sounds/`；Flow Launcher 替代 Win；顶栏自动隐藏/停留区/菜单保持；`ABM` 与工作区基础；壁纸任务；Windhawk 若干主题模组。

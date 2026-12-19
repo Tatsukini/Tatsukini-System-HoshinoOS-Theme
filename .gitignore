@@ -1,0 +1,14 @@
+# Runtime logs / state
+*.log
+*.pid
+*.stop
+docs/_*
+
+# Temp / caches
+__pycache__/
+*.pyc
+*.tmp
+*.bak
+
+# Local-only screenshots / private data
+docs/screenshots/_*

@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HoshinoOS — Bar</title>
+<style>
+  :root {
+    --ink: #E8F6F7;
+    --muted: #8FB2BA;
+    --dim: #5D7D85;
+    --cyan: #5FD4DF;
+    --pink: #FF9EB5;
+    --gold: #FFD37A;
+    --stroke: rgba(126, 218, 228, 0.26);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+    font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .bar {
+    position: relative;
+    height: 40px;
+    margin: 0;
+    padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-radius: 0 0 16px 16px;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    background: linear-gradient(180deg, rgba(14, 43, 56, 0.96) 0%, rgba(6, 22, 32, 0.94) 100%);
+    backdrop-filter: blur(24px) saturate(135%);
+    -webkit-backdrop-filter: blur(24px) saturate(135%);
+    box-shadow: 0 10px 30px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(0,0,0,.18);
+    color: var(--ink);
+    font-size: 11px;
+    letter-spacing: .02em;
+  }
+  .bar::before {
+    content: ""; position: absolute; left: 16px; right: 16px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(160,240,245,.42), rgba(255,158,181,.22), transparent);
+    pointer-events: none;
+  }
+  .left, .right { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .left { flex: 0 0 auto; }
+  .right { flex: 0 0 auto; }
+  .center {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px;
+    color: var(--dim); font-size: 9.5px; letter-spacing: .24em; text-transform: uppercase;
+    white-space: nowrap; pointer-events: none;
+  }
+  .center .dotline { width: 18px; height: 1px; background: linear-gradient(90deg, transparent, rgba(126,218,228,.35)); }
+  .center .dotline.right { background: linear-gradient(90deg, rgba(126,218,228,.35), transparent); }
+  .center .sep { color: rgba(143,178,186,.45); letter-spacing: 0; }
+  .brand { display: flex; align-items: center; gap: 8px; padding-right: 2px; }
+  .brand .star {
+    color: var(--pink);
+    font-size: 15px; line-height: 1;
+    text-shadow: 0 0 14px rgba(255,158,181,.8), 0 0 3px rgba(255,255,255,.7);
+  }
+  .brand .halo { width:17px; height:17px; object-fit:contain; display:block; filter:drop-shadow(0 0 7px rgba(255,158,181,.7)); }
+  .brand .name {
+    font-size: 12.5px; font-weight: 650; letter-spacing: .07em; color: #F1FDFE;
+  }
+  .brand .sub {
+    font-size: 8px; letter-spacing: .16em; color: var(--dim); margin-left: 2px;
+    border-left: 1px solid rgba(126,218,228,.22); padding-left: 8px;
+  }
+  .vsep { width: 1px; height: 16px; background: rgba(126,218,228,.18); margin: 0 2px; }
+  .workspaces { display: flex; align-items: center; gap: 4px; }
+  .ws {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #7FA4AD;
+    border-radius: 8px;
+    height: 25px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: .09em;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: all .16s ease;
+  }
+  .ws .led {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: rgba(143,178,186,.35);
+    transition: all .16s ease;
+  }
+  .ws:hover { color: #D7F4F6; background: rgba(95,212,223,.08); border-color: rgba(95,212,223,.20); }
+  .ws.displayed { color: #B7E3E7; }
+  .ws.focused {
+    color: #F4FFFF;
+    background: linear-gradient(180deg, rgba(95,212,223,.20), rgba(95,212,223,.09));
+    border-color: rgba(95,212,223,.58);
+    box-shadow: 0 0 16px rgba(95,212,223,.15), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .ws.focused .led { background: var(--pink); box-shadow: 0 0 7px rgba(255,158,181,.95); }
+  .ws.paused { border-color: rgba(255,211,122,.5); color: var(--gold); }
+  .metric { display: flex; align-items: center; gap: 5px; color: #B5DCE1; white-space: nowrap; font-size: 10px; }
+  .metric svg { width: 13px; height: 13px; stroke: var(--cyan); opacity: .8; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .metric .k { color: var(--dim); font-size: 8px; letter-spacing: .12em; text-transform: uppercase; }
+  .metric.off { display: none; }
+  .metric[role="button"] { cursor: pointer; border-radius: 7px; padding: 3px 5px; margin: 0 -3px; transition: background .14s ease; }
+  .metric[role="button"]:hover { background: rgba(95,212,223,.12); }
+  .tray { display: flex; align-items: center; gap: 2px; max-width: 280px; overflow: hidden; }
+  .tray-icon { width: 24px; height: 24px; border-radius: 7px; border: 1px solid transparent; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: 0; cursor: pointer; flex: 0 0 auto; transition: background .14s ease, border-color .14s ease; }
+  .tray-icon img { width: 16px; height: 16px; object-fit: contain; display: block; pointer-events: none; }
+  .tray-icon:hover { background: rgba(95,212,223,.15); border-color: rgba(95,212,223,.35); }
+  .vsep2 { width: 1px; height: 14px; background: rgba(126,218,228,.16); margin: 0 1px; }
+  .clock { display: flex; align-items: baseline; gap: 8px; padding-left: 3px; }
+  .clock .time { font-size: 13px; font-weight: 600; letter-spacing: .05em; color: #F3FEFF; font-variant-numeric: tabular-nums; }
+  .clock .date { font-size: 8.5px; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+  @media (max-width: 900px) { .center { display: none; } .brand .sub { display: none; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="left">
+      <div class="brand">
+      <img class="halo" src="./assets/hoshino_halo.png" alt="" draggable="false" />
+        <span class="name">HoshinoOS</span>
+        <span class="sub">ARG SHELL</span>
+      </div>
+      <div class="vsep"></div>
+      <div class="workspaces" id="workspaces" aria-label="Workspaces"></div>
+    </div>
+    <div class="right">
+      <div class="tray" id="tray" aria-label="System tray"></div>
+      <div class="vsep2" id="traySep" style="display:none"></div>
+      <div class="metric off" id="net">
+        <svg viewBox="0 0 24 24"><path d="M3 9c5.2-4.2 12.8-4.2 18 0"/><path d="M6.3 12.6c3.3-2.7 8.1-2.7 11.4 0"/><path d="M9.5 16.1c1.5-1.2 3.5-1.2 5 0"/><circle cx="12" cy="19.4" r=".8" fill="currentColor" stroke="none"/></svg>
+        <span id="netlabel"></span>
+      </div>
+      <div class="metric off" id="volume" role="button" title="点击静音 / 取消静音">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.2l4.3 3.5V6L7.2 9.5Z"/><path d="M15 9.2c1.5 1.4 1.5 4.2 0 5.6M17.6 6.8c3.2 3 3.2 7.4 0 10.4"/></svg>
+        <span id="volumelabel"></span>
+      </div>
+      <div class="metric off" id="battery">
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="16" height="10" rx="2.2"/><path d="M21 10v4"/><rect x="5" y="9.5" width="8" height="5" rx=".8" fill="currentColor" stroke="none" opacity=".65"/></svg>
+        <span id="batterylabel"></span>
+      </div>
+      <div class="vsep2"></div>
+      <div class="clock">
+        <span class="time" id="time">--:--</span>
+        <span class="date" id="date">---</span>
+      </div>
+    </div>
+  </div>
+
+
+<script type="module">
+import { createProviderGroup } from './zebar.js';
+const $ = (id) => document.getElementById(id);
+window.addEventListener('contextmenu', (e) => e.preventDefault()); // no WebView/browser menu on HoshinoOS surfaces
+let latest = {};
+let wsSig = '__init__';
+let traySig = '__init__';
+const wsEl = $('workspaces');
+const setCenter = (t) => { const el = document.querySelector('.center'); if (el) el.textContent = t; };
+
+async function tick(event) {
+  try { await fetch('http://127.0.0.1:57822/play?event=' + encodeURIComponent(event), { method: 'GET', cache: 'no-store' }); } catch (_) {}
+}
+
+function renderWorkspaces() {
+  if (!wsEl) return;
+  const g = latest && latest.glazewm;
+  const sep = wsEl.previousElementSibling;
+  if (!g) {
+    // GlazeWM disabled (native Windows window management): hide dead workspace pills.
+    wsEl.style.display = 'none';
+    if (sep && sep.classList.contains('vsep')) sep.style.display = 'none';
+    wsSig = '';
+    return;
+  }
+  wsEl.style.display = '';
+  if (sep && sep.classList.contains('vsep')) sep.style.display = '';
+  const raw = (g && (g.allWorkspaces || g.currentWorkspaces)) || [];
+  // GlazeWM only materializes workspaces after first focus; keep the 5 designed slots always visible.
+  const preset = [['1','MAIN'],['2','WEB'],['3','WORK'],['4','MEDIA'],['5','CHAT']];
+  const byName = new Map(raw.map(w => [w.name, w]));
+  const list = preset.map(([name, label]) => byName.get(name) || { name, displayName: label, hasFocus: false, isDisplayed: false });
+  for (const w of raw) if (!list.some(x => x.name === w.name)) list.push(w);
+  const sig = JSON.stringify(list.map(w => [w.name, w.displayName, !!w.hasFocus, !!w.isDisplayed]));
+  if (sig === wsSig) return;
+  wsSig = sig;
+  wsEl.innerHTML = '';
+  if (!list.length) {
+    ['01','02','03','04','05'].forEach((n, i) => {
+      const b = document.createElement('span');
+      b.className = 'ws' + (i === 0 ? ' displayed' : '');
+      b.innerHTML = '<span class="led"></span>' + n;
+      wsEl.appendChild(b);
+    });
+    return;
+  }
+  for (const w of list) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ws' + (w.hasFocus ? ' focused' : '') + (w.isDisplayed ? ' displayed' : '');
+    b.title = (w.displayName || w.name) + '  ·  Alt+' + w.name;
+    b.innerHTML = '<span class="led"></span>' + (w.displayName || w.name);
+    b.addEventListener('click', async () => {
+      try { await g.runCommand('focus --workspace ' + w.name); } catch (e) { console.error(e); }
+      tick('ui.select');
+    });
+    wsEl.appendChild(b);
+  }
+}
+
+function renderStatus() {
+  const net = latest && latest.network;
+  const n = $('net');
+  if (n) {
+    let label = '';
+    if (net) {
+      const iface = net.defaultInterface || {};
+      const gw = net.defaultGateway || {};
+      if (iface.type === 'wifi') label = gw.ssid || 'WLAN';
+      else if (iface.type === 'ethernet') label = 'LAN';
+      else if (iface.type) label = String(iface.type).replace(/_/g, ' ').toUpperCase();
+    }
+    n.classList.toggle('off', !label);
+    if (label) $('netlabel').textContent = label;
+  }
+  const bat = latest && latest.battery;
+  const b = $('battery');
+  if (b) {
+    const has = bat && typeof bat.chargePercent === 'number';
+    b.classList.toggle('off', !has);
+    if (has) $('batterylabel').textContent = Math.round(bat.chargePercent) + '%' + (bat.isCharging ? ' ↑' : '');
+  }
+}
+
+function renderTray() {
+  const tray = latest && latest.systray;
+  const icons = (tray && tray.icons) || [];
+  const host = $('tray');
+  const sep = $('traySep');
+  if (!host) return;
+  const sig = JSON.stringify(icons.map(i => [i.id, i.iconHash, i.tooltip]));
+  if (sig === traySig) return;
+  traySig = sig;
+  host.innerHTML = '';
+  if (sep) sep.style.display = icons.length ? '' : 'none';
+  for (const ic of icons) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tray-icon';
+    b.title = ic.tooltip || '';
+    b.setAttribute('aria-label', ic.tooltip || 'tray icon');
+    const img = document.createElement('img');
+    img.src = ic.iconUrl;
+    img.alt = '';
+    img.draggable = false;
+    b.appendChild(img);
+    b.addEventListener('click', async () => { try { await tray.onLeftClick(ic.id); } catch (e) {} tick('ui.click'); });
+    b.addEventListener('contextmenu', async (e) => { e.preventDefault(); try { await tray.onRightClick(ic.id); } catch (_) {} });
+    b.addEventListener('dblclick', async () => { try { await tray.onLeftDoubleClick(ic.id); } catch (_) {} });
+    b.addEventListener('mouseenter', async () => { try { await tray.onHoverEnter(ic.id); } catch (_) {} });
+    b.addEventListener('mouseleave', async () => { try { await tray.onHoverLeave(ic.id); } catch (_) {} });
+    host.appendChild(b);
+  }
+}
+
+function renderAudio() {
+  const a = latest && latest.audio;
+  const dev = a && a.defaultPlaybackDevice;
+  const el = $('volume');
+  if (!el) return;
+  const has = !!(dev && typeof dev.volume === 'number');
+  el.classList.toggle('off', !has);
+  if (has) {
+    const pct = Math.round(dev.volume <= 1.001 ? dev.volume * 100 : dev.volume);
+    $('volumelabel').textContent = dev.isMuted ? 'MUTE' : (pct + '%');
+    el.title = (dev.isMuted ? '已静音' : ('音量 ' + pct + '%')) + ' · 点击' + (dev.isMuted ? '取消静音' : '静音');
+  }
+}
+
+const volumeEl = $('volume');
+if (volumeEl) volumeEl.addEventListener('click', async () => {
+  const a = latest && latest.audio;
+  const dev = a && a.defaultPlaybackDevice;
+  if (!a || !dev) return;
+  try { await a.setMute(!dev.isMuted); tick('ui.click'); } catch (e) {}
+});
+
+function clock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const te = $('time'); if (te) te.textContent = hh + ':' + mm;
+  const wd = ['SUN','MON','TUE','WED','THU','FRI','SAT'][now.getDay()];
+  const de = $('date'); if (de) de.textContent = String(now.getMonth()+1).padStart(2,'0') + '.' + String(now.getDate()).padStart(2,'0') + ' · ' + wd;
+}
+
+try { renderWorkspaces(); renderStatus(); renderTray(); renderAudio(); clock(); } catch (e) { console.error(e); setCenter('INIT ERR'); }
+setInterval(clock, 1000);
+
+try {
+  const providers = createProviderGroup({
+    glazewm: { type: 'glazewm' },
+    network: { type: 'network' },
+    battery: { type: 'battery' },
+    audio: { type: 'audio' },
+    systray: { type: 'systray' }
+  });
+  latest = providers.outputMap || {};
+  providers.onOutput(() => {
+    latest = providers.outputMap || {};
+    try { renderWorkspaces(); renderStatus(); renderTray(); renderAudio(); } catch (e) { console.error(e); }
+  });
+  try { renderWorkspaces(); renderStatus(); renderTray(); renderAudio(); } catch (e) { console.error(e); }
+} catch (e) {
+  console.error('provider group error', e);
+  setCenter('PROVIDER OFFLINE');
+}
+</script></body>
+</html>

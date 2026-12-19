@@ -1,0 +1,31 @@
+Tatsukini System — HoshinoOS Theme
+Copyright 2026 Tatsukini (https://github.com/Tatsukini)
+
+This product includes software developed by Tatsukini, licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+Third-party components and services referenced, configured, or partially
+bundled by this project remain the property of their respective authors:
+
+- Windhawk (https://windhawk.net/) — mod loader; Windows 11 Taskbar Styler,
+  Taskbar Clock Customization, Start Menu Styler, Notification Center Styler,
+  File Explorer Styler, Auto Custom Titlebar Colors, Caption Buttons
+  Customizer, Remove Shortcut Arrow Icons; all mods keep their own licenses.
+- Zebar (https://github.com/glzr-io/zebar) and GlazeWM
+  (https://github.com/glzr-io/glazewm) — the HoshinoOS bar/dock are a Zebar
+  widget pack; `zebar.js` inside the pack is the upstream Zebar runtime bundle.
+- Flow Launcher (https://www.flowlauncher.com/), EarTrumpet, Auto Dark Mode,
+  WinDynamicDesktop, TranslucentTB, ExplorerBgTool, QuickLook, Wallpaper
+  Engine — optional external utilities that are NOT bundled here (except
+  configuration references / audit notes in docs).
+- DeepSeek Harness (DSH) — the assistant / desktop environment used while
+  developing this theme; not part of the theme itself.
+- Fonts, icons, wallpapers and any screenshots are not redistributed unless
+  explicitly present in this repository. The only bundled screenshot
+  (`docs/screenshots/topbar_final.png`) is an original crop of this theme's UI.
+
+The Hoshino halo emblem (`zebar/hoshinoos/assets/hoshino_halo.png`) and the
+sound set under `sounds/` were produced for this project.
+
+Trademarks and product names are used only for identification and do not imply
+endorsement by their owners.

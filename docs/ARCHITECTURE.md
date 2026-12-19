@@ -1,0 +1,151 @@
+# 架构与实现细节
+
+> 对应版本 **v0.17**（2026-12-20）。核心文件：`tools/topbar-autohide.ps1`、
+> `tools/shell-start.ps1`、`tools/apply-taskbar-style.ps1`、`zebar/hoshinoos/`、
+> `tools/taskbar-styler-settings.json`。
+
+## 1. 组件总览
+
+```text
+┌──────────────────────────── 1920×1080 ─────────────────────────────┐
+│ Zebar bar  0,0 1920×42   (top_most)  — 顶栏（光环品牌/托盘/时钟）   │
+│  Hide via ShowWindow(false) / ShowWindow(true) 随规则              │
+│                                                                     │
+│                     普通/最大化应用窗口（0..1080）                  │
+│                                                                     │
+│ Zebar dock 742,976 436×104 (top_most) — 小 Dock，默认隐藏           │
+│  bottom-edge reveal, dwell 450ms；大栏打开时强制隐藏               │
+│                                                                     │
+│ 原生任务栏 Shell_TrayWnd 0,1032 1920×48 (top_most，始终存在)       │
+│  默认 layered+transparent+alpha0（隐形）；Start 打开时还原 → 大栏   │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+- **Zebar**（3.3.1）负责顶栏、小 Dock（WebView/HTML/CSS/JS）；`zebar.js` 是上游运行时 bundle。
+- **原生 Windows 任务栏**负责大栏：由 **Windhawk Taskbar Styler 1.11.2** 以 `DockLike` 主题 + HoshinoOS 配色重绘，时钟由 **Taskbar Clock Customization 1.8.1** 处理；开始/搜索/跳转列表/托盘/右键菜单全部原生。
+- **Windhawk 其他模组**：Start Menu Styler（StartMenuExperienceHost/SearchHost）、Notification Center Styler（ShellExperienceHost）、File Explorer Styler / Auto Custom Titlebar Colors / Caption Buttons Customizer / Remove Shortcut Arrow Icons（explorer）。`disable-windows-shortcuts` 停用（Win 键恢复原生）；`taskbar-icon-size` / `taskbar-labels` / `taskbar-dock-animation` 停用（避免 52px 高/超宽标签/动画干扰）。
+- **PowerShell 常驻** `topbar-autohide.ps1`（Windows PowerShell 5.1，由 `shell-start.ps1` 以隐藏窗口启动，约 80ms 轮询）负责所有显隐/坐标/层叠/全屏化逻辑。
+- **`daemon/soundd.py`** 监听 `127.0.0.1:57822`，读取 `sounds/events.json` 触发 ogg/wav 音效；`sounds/` 亦可独立使用。
+
+## 2. 启动链
+
+计划任务（本机）：
+
+- `HoshinoOS Shell`（最高权限，登录触发）→ `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "...\tools\start-shell.ps1"` → `shell-start.ps1`。
+- `HoshinoOS Wallpaper`（可选）→ `tools\hoshino-wallpaper.ps1 -Next`。
+
+`tools/shell-start.ps1` 顺序：
+
+1. 幂等清理：停旧 `topbar-autohide.ps1`、AHK、所有 `zebar.exe`；删除 `docs\autohide.stop` 等。
+2. `apply-taskbar-style.ps1`：写 `taskbar-styler-settings.json` → `windhawk-cli mod settings write`；启用 `windows-11-taskbar-styler`、`taskbar-clock-customization`；停用 `disable-windows-shortcuts`；设时钟（`ShowSeconds=0`, `TimeFormat=HH':'mm`, `DateFormat=MM'.'dd`, `TopLine=%time%`, `BottomLine=%date%`）。
+3. `taskbar-hide.ps1 -Action show`：确保真任务栏可见（并 `ABM_SETSTATE(2)` 防止 auto-hide 收起）。
+4. Zebar：`warmup`（1×1 透明，先开一个让首个 WebView 不空白）→ 3s → `dock` → 2s → `bar`。
+5. `daemon/soundd.py --startup`（若 57822 未监听）。
+6. `desktop-icons.ps1 -Action show`：显示桌面图标。
+7. 启动 `topbar-autohide.ps1`（若未运行）。
+
+> `start-shell.ps1` 顶部的注释是早期历史（提到 Win→Flow / workarea 42 / GlazeWM 崩溃）；当前实际行为以本文与 `topbar-autohide.ps1` 为准。
+> `tools/win-key-flow.ahk` 与 `tools/topbar-workarea.ps1` 为遗留文件，不再启动；`winrail.html` 亦不再启动（仅保留）。
+
+## 3. 窗口识别
+
+| 目标 | 方法 |
+| --- | --- |
+| 真任务栏 | `FindWindow("Shell_TrayWnd", "")` —— **标题必须为空**。Zebar 的 systray helper 会创建一个类名与标题都为 `Shell_TrayWnd` 的隐藏窗口；用 `FindWindow("Shell_TrayWnd", null)` 可能认错（get rect 得到 0x0 / 假窗口）。 |
+| 顶栏 / Dock | `FindWindow("Tauri Window", "Zebar - hoshinoos / bar" / " / dock")` |
+| 开始菜单 | 可见的 `SearchHost` 或 `StartMenuExperienceHost` 顶层窗口；**或前台窗口进程为 `SearchHost` / `StartMenuExperienceHost`**（本机 Win11 25H2 的开始/搜索面板由 SearchHost 承载，标题“搜索”）。 |
+| 开始菜单检测过滤 | `DwmGetWindowAttribute(DWMWA_CLOAKED=14)` 跳过 cloaked 窗口（UWP 关闭后仍 `IsWindowVisible=true` 但被 DWM 隐藏；Settings 就是这样）。 |
+| 顶栏阻挡 / 最大化 | 枚举顶层窗口；跳过 `Progman`/`WorkerW`/`Shell_TrayWnd`/`Shell_SecondaryTrayWnd`/`Tauri Window`/`Shell_InputSwitchTopLevelWindow`；跳过进程 `StartMenuExperienceHost`、`SearchHost`、`ShellExperienceHost`、`TextInputHost`、`LockApp`、`TabTip`；跳过 cloaked、最小化、无标题、`WS_EX_TOOLWINDOW`（仅 TopRegionBlocked 用）。`HasMaximizedWindow()` 认 `IsZoomed` **或** `w≥sw-2 && h≥sh-2`（覆盖被转成全屏普通窗口的情况）。`TopRegionBlocked(42)`：任一看得见的普通窗口与 `y<42` 相交。 |
+| 游戏前台 | `GameForeground()` 列表：cs2/csgo/tslgame/pubg/valheim/r5apex/eldenring/Minecraft.Windows/javaw/Roblox/Genshin/StarRail/ZZZ/Overwatch/VALORANT/DeltaForce/dota2/LoL 等。 |
+| Dock 位置 | `GetWindowRect`（回退 742,928,1178,1032；v0.12 后 Dock 在 `742,976,436×104`）。 |
+| 光标/边界 | `GetCursorPos`；顶边 `y≤5`、顶区 `y≤46`、底边 `y≥1074`、底部区 `y≥920`。 |
+
+## 4. 显隐状态机（`topbar-autohide.ps1` 每轮计算）
+
+### 顶栏
+
+```text
+$max        = HasMaximizedWindow()
+$topBlocked = TopRegionBlocked(42)
+$topBase    = (-not $max) -and (-not $topBlocked)
+
+if ($game)                                    → hide
+elseif ($topEdge -or ($barShown -and ($inBarArea -or $menu))) → show（保持，计时清空）
+elseif ($topBase)                             → show
+elseif ($barShown)                            → 450ms 宽限后 hide
+else                                          → hide
+```
+
+`inBarArea = y≤46`，`topEdge = y≤5`，`menu = FindWindow("#32768")`。
+
+### 小 Dock
+
+```text
+$wantBig = $startOpen -and -not $game
+if ($game -or $wantBig)                          → hide（强制）
+elseif ($bottomEdge -or ($dockShown -and ($inBottomArea -or $menu))) → show
+elseif ($dockShown)                              → 450ms 宽限后 hide
+else                                             → hide
+```
+
+**注意**：v0.12 起 Dock 无论有没有最大化都自动隐藏（不再有 `not $max → show`）。
+
+### 大栏
+
+```text
+$startOpen = StartMenuVisible() -or StartHostForeground()
+$wantBig   = $startOpen -and -not $game
+```
+
+`ShowWinbar(bool)`：
+
+- **show**：`GetWindowLong/SetWindowLong` 去掉 `WS_EX_LAYERED|WS_EX_TRANSPARENT`；`ShowWindowAsync(h,5)`（已 visible 时无副作用）；`ABM_SETSTATE(2)`（ABS_ALWAYSONTOP，防 auto-hide）。
+- **hide**：`SetWindowLong` 加 `WS_EX_LAYERED(0x80000)|WS_EX_TRANSPARENT(0x20)`；`SetLayeredWindowAttributes(h,0,alpha=0,LWA_ALPHA=2)`；**不调用 ShowWindow**。
+- 每轮：若 `-not $wantBig` 且任务栏可见但未 layered（例如 Explorer 重启后），重新 `ShowWinbar(false)`。
+- ShowWinbar(true) 后 `Start-Sleep 150ms` + `EnsureTaskbarVisible()`（若 rect 顶 ≥1072 则 ABM_SETSTATE(2)）。
+- 小 Dock 在 `wantBig` 时强制 `wantDock=false`（触底也不出）。
+
+> 为什么不用 ShowWindow 隐藏：本机 Win11 25H2 上，原生任务栏一旦 `ShowWindow(0)` 再 `ShowWindow(5)`（或重启 Explorer 后），XAML 便不再绘制（窗口 visible/rect 正常但全透明或空白），热应用 Taskbar Styler、重启 Explorer 都无法恢复，只能重新登录。`SetWindowPos` 移动任务栏会被 Explorer 立刻拉回 1032；`DwmSetWindowAttribute(CLOAK)` 设置不生效；layered 是唯一可行的“保留渲染的隐藏”。
+
+## 5. workarea / 最大化 / 无空白
+
+- 系统 workarea 被 Explorer 的任务栏 AppBar 硬锁在 `0,0,1920,1032`；`SHAppBarMessage(ABM_REMOVE)` 返回 0；`SPI_SETWORKAREA(0,1080)` 返回 True 但值立刻被拉回 1032（偶尔成功也会被拉回）。
+- **不再调用或重试 `SetWorkArea`**：避免 1032↔1080 的横跳（v0.15/v0.16 曾每 1.2s 重试导致）。
+- 每轮：
+  1. `FillMaximizedWindows(1080)`：枚举真正 `IsZoomed` 的窗口（排除 shell/cloaked/跳过进程）→ `ShowWindowAsync(h, 9 / SW_RESTORE)` → 等 140ms → `SetWindowPos(h, 0, 0, 0, 1920, 1080, SWP_NOZORDER|SWP_NOACTIVATE)`。窗口变成**普通但铺满 0..1080** 的窗口 → 不会被 Windows 吸附回 1032（否则最大化的 rect 会是 `-8,-8,1936x1048`，底部 1040..1080 留白）。`HasMaximizedWindow()` 的全屏尺寸判定让顶栏/Dock 规则把它当最大化。
+  2. `ExtendWindowsToBottom(1032,1080)`：非最大化窗口若 `bottom` 在 1000..1079（且宽≥300、高≥250）→ 高度延伸到底 1080。
+- 效果：workarea 数值稳定 1032；窗口视觉区域稳定 1080；大栏显示时也不缩窗口，只覆盖底部 48px。
+
+## 6. Windhawk 任务栏主题（`tools/taskbar-styler-settings.json`）
+
+- theme：`DockLike`；`styleConstants`：`DockTopGap=3`、`DockBottomGap=5`、`DockBackground` 为 `AcrylicBrush TintColor="#0E2B37" TintOpacity="0.86"`、`FallbackColor="#E60B2029"`。
+- 14 组 `controlStyles`（76 键）：悬浮栏圆角 14/9、青色边框 `#665FD4DF`、hover `#2E5FD4DF`、active 粉 `#2EFF9EB5`、运行指示青/粉、托盘/时钟/文字色、透明搜索框、隐藏原生 Start glyph 并改为**星形光环** `ImageBrush`：`C:/Users/tatsukini/Desktop/HoshinoOS/zebar/hoshinoos/assets/hoshino_halo.png`（换路径需改此处绝对路径）。
+- 时钟：`ShowSeconds=0`、`TimeFormat=HH':'mm`、`DateFormat=MM'.'dd`、`TopLine=%time%`、`BottomLine=%date%`。
+- 备份：`windhawk/hoshinoos-windhawk-userdata.json` 是 `windhawk-cli data export` 生成的**JSON 文本**（不是 zip；`data inspect <path>` / `data import <path>` 可直接用）。`windhawk/*.runtime.json` 为当前运行设置快照。
+
+## 7. Zebar 组件
+
+- `zpack.json`：`bar`（top_center, 100%×42, offsetY 0）、`dock`（bottom_center, 436×104, offsetY **-48px**）、`warmup`（bottom_left 1×1）、`winrail`（bottom_center 100%×48，legacy 不再启动）。`bar.includeFiles` 含 `assets/*.png`。
+- `bar.html`：品牌光环图 `assets/hoshino_halo.png`；Zebar provider：systray/audio/clock 等；`window.addEventListener('contextmenu', e=>e.preventDefault())`。`dock.html` 同样禁用浏览器右键。
+- `winrail.html`：旧 48px 深青底衬（已不启动；v0.9 起被移除；保留仅作历史）。
+- 注意 Zebar 3.3.1 首个 WebView 可能空白 → `warmup` 预热。
+
+## 8. 启动环境与编码坑
+
+- **TEMP**：本机 `TEMP=O:\Temp`（O 盘/内存盘在开机瞬间未就绪）→ `Add-Type` 报 “系统找不到指定的路径”，autohide 退出，导致“大栏+Dock 同显、顶栏不出现”。`shell-start.ps1` 顶部与 `topbar-autohide.ps1` 在 Add-Type 前强制 `$env:TEMP=$env:TMP='C:\Users\tatsukini\AppData\Local\Temp'`。
+- **编码**：Windows PowerShell 5.1 读取无 BOM 的 UTF-8 时按 ANSI 处理；`topbar-autohide.ps1` 重写为**纯 ASCII**，避免中文注释在 5.1 下破坏 here-string；Add-Type 包 try/catch 并写 `docs/_typeerr.log`。
+- **计划任务**：以最高权限运行（`shell-start` 内提权，无需 UAC）；修改脚本时若命令本身含 `topbar-autohide.ps1` 字符串，可能被 `shell-start` 的清理步骤误杀（开发注意）。
+- **不要随便重启 Explorer**：本机会话级损坏，任务栏不再绘制；只能重新登录/重启。
+
+## 9. 可观测性
+
+- 运行日志（本地，不入库）：`docs/autohide.log`（状态变化 + 300+ 行事件；含 `start=`、`big=`、`fill-screen`、`workarea top=`、`extended` 等），`docs/taskbar-style.log`，`docs/_typeerr.log`，`daemon/soundd.log`。
+- 验证要点：`start=True ... tb=True big=True dock=False`（大栏已触发）；`fill-screen normal windows: N`（最大化已转满屏）；`workarea` 不再有重试行；`trayEx=0x800A8`（layered 隐藏）。
+
+## 10. 关键变更时间线（技术向）
+
+- v0.6–v0.10：winrail 底轨 → 常驻大栏 → 顶栏只触顶 → 回退到双模式；反复探索 workarea/auto-hide/任务栏渲染；发现 `FindWindow` 假 `Shell_TrayWnd`、`ABM_SETSTATE(2)`、`ShowWindow` 空白等问题。
+- v0.11–v0.12：SearchHost 前身检测、DWM cloaked、顶栏 topBlocked、Dock 回底/永远自动隐藏、图标恢复。
+- v0.13–v0.14：TEMP/O:\Temp 根因；TranslucentTB XAML diagnostics；SearchHost 开始菜单确认（`StartHostForeground`）。
+- v0.15：始终 1080 方向 + layered 任务栏隐藏（首次大栏成功）；v0.16：审计/移除 ExplorerBgTool、禁用 EP 残留任务、TranslucentTB 自启。
+- v0.17：去掉 SetWorkArea 重试（消除横跳）+ `FillMaximizedWindows` 全屏化（消除底部空白）；用户确认大栏/小 Dock 成功。

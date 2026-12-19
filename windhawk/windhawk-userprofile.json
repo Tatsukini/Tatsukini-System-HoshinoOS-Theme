@@ -1,0 +1,64 @@
+{
+  "app": {
+    "latestVersion": "1.7.3",
+    "latestVersionPreRelease": "2.0.0-beta.1",
+    "version": "2.0.0-beta.1",
+    "latestVersionBleedingEdge": "1.7.3"
+  },
+  "id": "{706619FA-2123-43B7-9F52-4D361449B3E8}",
+  "mods": {
+    "windows-11-taskbar-styler": {
+      "version": "1.11.2",
+      "latestVersion": "1.11.2"
+    },
+    "windows-11-start-menu-styler": {
+      "version": "1.8",
+      "latestVersion": "1.8"
+    },
+    "windows-11-notification-center-styler": {
+      "version": "1.8",
+      "latestVersion": "1.8"
+    },
+    "taskbar-clock-customization": {
+      "version": "1.8.1",
+      "latestVersion": "1.8.1"
+    },
+    "taskbar-labels": {
+      "version": "1.6.1",
+      "latestVersion": "1.6.1",
+      "disabled": true
+    },
+    "taskbar-icon-size": {
+      "version": "1.3.11",
+      "latestVersion": "1.3.11",
+      "disabled": true
+    },
+    "taskbar-dock-animation": {
+      "version": "1.9.3",
+      "latestVersion": "1.9.3",
+      "disabled": true
+    },
+    "caption-buttons-customizer": {
+      "version": "1.1",
+      "latestVersion": "1.1"
+    },
+    "auto-custom-titlebar-colors": {
+      "version": "1.2.0",
+      "latestVersion": "1.2.0"
+    },
+    "windows-11-file-explorer-styler": {
+      "version": "1.7.2",
+      "latestVersion": "1.7.2"
+    },
+    "remove-shortcut-arrows": {
+      "version": "2.1.0",
+      "latestVersion": "2.1.0"
+    },
+    "disable-windows-shortcuts": {
+      "version": "1.3.1",
+      "latestVersion": "1.3.1",
+      "disabled": true
+    }
+  },
+  "os": "10.0.26200"
+}
