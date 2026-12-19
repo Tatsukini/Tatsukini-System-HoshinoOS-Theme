@@ -213,3 +213,11 @@ $t = Get-ScheduledTask -TaskName 'HoshinoOS Shell'; $t.Settings.RestartCount = 3
 - 重启后看 `docs\startup.log`：`explorer/taskbar ready`、`windhawk ready`、`apply verified=True attempts=1`、`autohide requested ... alive=True`、`shell-start done`；`docs\watchdog.log` 登录 30s 后首次 `actions=none`。
 - 日志：`autohide.log` >4MB、`startup.log` >512KB、`watchdog.log` >1MB 自动转 `.old`（轮转发生时会保留最近日志；排查重启时先看 `.old` 的前一段）。
 - 注意：Watchdog 不能修复“任务栏渲染会话级损坏”；若大栏/任务栏空白但 `start=True big=True`，请重启 Windows，不要重启 Explorer。
+
+## 11. v0.19 说明（重要：覆盖前面关于 FillMaximizedWindows 的旧描述）
+
+- 不再把最大化窗口转普通全屏窗口；`FillMaximizedWindows` 已不被调用。真 `WS_MAXIMIZE` 窗口靠 workarea 1080 原生铺满 `-8,-8,1936x1096`、保留“还原”按钮与隐藏边框。若你看到“点最大化→弹回普通窗口+细缝”，确认运行的是 v0.19 的 `topbar-autohide.ps1`（无 `fill-screen` 日志，有 `workarea` 1080）。
+- workarea：`SetWorkArea(0,1080)` 在 v0.19 下成功并稳定；autohide 只在 WorkArea ≠ 1080 时每 2s 节流重试，并写 `workarea top=0 bottom=1080 ok=... now=...` 日志。若被 AppBar 强制拉回 1032 且重试无效，窗口可能回落到 1048；先看日志，必要时重启 Windows。
+- 小 Dock：底部区阈值 **y≥966**（之前 920 会把 Dock 上方 56px 也当底部区，导致移出 Dock 仍不消失）；现在光标离开到 <966 后 450ms 隐藏。
+- watchdog/shell-start 的 autohide 进程匹配改为 `-match '-File.*topbar-autohide\.ps1'`；避免其它命令行提到脚本名时误判。
+- 已知问题（v0.17–v0.18）：`FillMaximizedWindows` 会导致最大化弹回+细缝；v0.19 已移除。旧体验在日志里表现为 `fill-screen normal windows: N`；v0.19 应不再出现。

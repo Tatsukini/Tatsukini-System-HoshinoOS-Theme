@@ -51,7 +51,7 @@ $ahPid = 0
 try { $ahPid = [int](Get-Content -LiteralPath (Join-Path $docs 'autohide.pid') -Raw -ErrorAction SilentlyContinue) } catch {}
 $ahPidAlive = ($ahPid -gt 0) -and [bool](Get-Process -Id $ahPid -ErrorAction SilentlyContinue)
 $ahProcs = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*topbar-autohide.ps1*' -and $_.CommandLine -notlike '*-Stop*' }
+    Where-Object { $_.CommandLine -match '-File.*topbar-autohide\.ps1' -and $_.CommandLine -notlike '*-Stop*' }
 $ahCount = @($ahProcs).Count
 $ahAlive = $ahPidAlive -or ($ahCount -gt 0)
 if (-not $ahAlive) {

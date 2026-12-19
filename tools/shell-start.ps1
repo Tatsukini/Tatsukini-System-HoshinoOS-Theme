@@ -51,7 +51,7 @@ New-Item -ItemType File -Force -Path (Join-Path $docs 'autohide.stop') | Out-Nul
 Start-Sleep -Milliseconds 1100
 Remove-Item (Join-Path $docs 'autohide.stop') -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*topbar-autohide.ps1*' -and $_.CommandLine -notlike '*-Stop*' } |
+    Where-Object { $_.CommandLine -match '-File.*topbar-autohide\.ps1' -and $_.CommandLine -notlike '*-Stop*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-CimInstance Win32_Process -Filter "Name='AutoHotkey64.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*win-key-*.ahk*' } |
@@ -121,7 +121,7 @@ if ((Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath $soundd) -and 
 #    cursor reveal with dwell/grace; full-screen fit when bottom bars are hidden on maximize.
 $autohide = Join-Path $root 'tools\topbar-autohide.ps1'
 $autohideRunning = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*topbar-autohide.ps1*' -and $_.CommandLine -notlike '*-Stop*' }
+    Where-Object { $_.CommandLine -match '-File.*topbar-autohide\.ps1' -and $_.CommandLine -notlike '*-Stop*' }
 if (-not $autohideRunning) {
     Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $autohide + '"')) -WindowStyle Hidden
     Start-Sleep -Milliseconds 900

@@ -58,7 +58,7 @@
 | 顶栏阻挡 / 最大化 | 枚举顶层窗口；跳过 `Progman`/`WorkerW`/`Shell_TrayWnd`/`Shell_SecondaryTrayWnd`/`Tauri Window`/`Shell_InputSwitchTopLevelWindow`；跳过进程 `StartMenuExperienceHost`、`SearchHost`、`ShellExperienceHost`、`TextInputHost`、`LockApp`、`TabTip`；跳过 cloaked、最小化、无标题、`WS_EX_TOOLWINDOW`（仅 TopRegionBlocked 用）。`HasMaximizedWindow()` 认 `IsZoomed` **或** `w≥sw-2 && h≥sh-2`（覆盖被转成全屏普通窗口的情况）。`TopRegionBlocked(42)`：任一看得见的普通窗口与 `y<42` 相交。 |
 | 游戏前台 | `GameForeground()` 列表：cs2/csgo/tslgame/pubg/valheim/r5apex/eldenring/Minecraft.Windows/javaw/Roblox/Genshin/StarRail/ZZZ/Overwatch/VALORANT/DeltaForce/dota2/LoL 等。 |
 | Dock 位置 | `GetWindowRect`（回退 742,928,1178,1032；v0.12 后 Dock 在 `742,976,436×104`）。 |
-| 光标/边界 | `GetCursorPos`；顶边 `y≤5`、顶区 `y≤46`、底边 `y≥1074`、底部区 `y≥920`。 |
+| 光标/边界 | `GetCursorPos`；顶边 `y≤5`、顶区 `y≤46`、底边 `y≥1074`、底部区 `y≥966`（v0.19；Dock 顶 976 上方 10px）。 |
 
 ## 4. 显隐状态机（`topbar-autohide.ps1` 每轮计算）
 
@@ -168,3 +168,18 @@ $wantBig   = $startOpen -and -not $game
 - **日志轮转**：autohide.log >4MB、startup.log >512KB、watchdog.log >1MB → 改名 `.old`。
 - **验证记录**：watchdog 空跑 `actions=none`（修复 pid 判定后）；`autohide.stop` 停掉 autohide → watchdog 日志 `autohide missing -> starting` → `autohide after start pid=4284 alive=True` → 新 autohide 写日志并恢复 layered（ex=0x800A8）；加固版 shell-start 手动触发 10s 完成（startup.log 02:11:45→02:11:55），apply verified attempts=1。
 - **开机实测（加固前）**：01:38:34 开机 → `apply-taskbar-style` 01:39:06 成功 → `autohide v0.11 start` 01:39:16 → 01:39:20 `start=True big=True`；用户确认大栏/小 Dock 成功。加固版完整开机还需下次重启观察 `startup.log`/`watchdog.log`。
+
+## 12. v0.19 修正：真最大化 + workarea 1080；Dock 阈值 966；进程匹配
+
+> 本节**取代** §5 中 `FillMaximizedWindows` / workarea 1032 的描述。
+
+- **为什么点最大化会弹回+细缝**：§5 的 `FillMaximizedWindows(1080)` 每轮把 `IsZoomed` 窗口 `SW_RESTORE` 成普通窗口并设 `0,0,1920,1080`。点最大化按钮 → OS 先正常最大化 → 下一轮 autohide 把它恢复成普通窗口：视觉上“迅速回到未全屏”，普通窗口 DWM 边框/圆角在左/右/下留下细缝，标题栏按钮变“最大化”；同时应用（DSH）可能会恢复自己保存的普通窗口 bounds（曾见 -452,42,1920x1080）。
+- **新实现**（`topbar-autohide.ps1`）：
+  - **不再调用 `FillMaximizedWindows`**（函数保留但未用）；真 `WS_MAXIMIZE` 保持。
+  - 维护 `SetWorkArea(0,1080)`：若 `WorkArea() != 0,0,1920,1080` 且距上次尝试 >2s → `SetWorkArea(0,1080)`；成功/实际值变化写 `workarea top=0 bottom=1080 ok=... now=...`。实测现在可成功并稳定 1080（不再横跳；之前失败与转换后非 zoomed/状态有关，**不要**再把最大化窗口转普通窗口）。
+  - 真最大化窗口由 Windows 原生放置为 `-8,-8,1936x1096`（workarea 1080 + 隐藏边框）；标题栏按钮为“还原”；无边框细缝。
+  - `ExtendWindowsToBottom(1032,1080)` 保留（普通窗口底边 1000..1079 延伸到底）。
+  - `HasMaximizedWindow()` 仍认 `IsZoomed` 或屏幕大小窗口；顶栏/Dock 规则不变。
+- **Dock 保持区**：`$inBottomArea = $cy -ge 966`（原 920）。旧阈值让光标在 Dock 顶 976 上方 56px 内（如 960/969）仍算“底部区”，看起来就是“移出 Dock 但不消失，直到点击别处”。新阈值：离开到 <966 后 450ms 隐藏（实测 cursor=990,960 → 下一状态 dock=False；窗口实际 `IsWindowVisible=False`）。
+- **autohide 实例识别**：`ensure-shell.ps1` 与 `shell-start.ps1` 用 `CommandLine -match '-File.*topbar-autohide\.ps1'`（不再 `-like '*topbar-autohide.ps1*'`）；否则其它提到脚本名的命令会被误算（曾致 watchdog `cmdCount=1` 误判不启动）。
+- **验证（02:21–02:22）**：autohide pid 16924；`workarea=0,0,1920,1080` 多次采样稳定；DSH 还原 `182,87,1535x656` → 最大化 `zoom=True -8,-8,1936x1096` 持续 3s；无 `fill-screen` 日志；Dock 在 y=960 后隐藏。

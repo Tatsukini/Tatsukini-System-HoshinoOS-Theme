@@ -6,7 +6,7 @@
 
 ![HoshinoOS 顶栏](docs/screenshots/topbar_final.png)
 
-当前版本：**v0.18**（2026-12-20） · 许可证：[Apache-2.0](LICENSE) · 第三方声明：[NOTICE](NOTICE)
+当前版本：**v0.19**（2026-12-20） · 许可证：[Apache-2.0](LICENSE) · 第三方声明：[NOTICE](NOTICE)
 
 > 本仓库是这份 HoshinoOS 外壳的**最新可运行副本**：脚本、Zebar 组件、Windhawk 设置、
 > 音效、文档与干净的 UI 截图。运行日志、个人桌面/聊天截图、Quark 清理记录等已剔除。
@@ -57,7 +57,7 @@
 - **大栏按 Win 触发**：在大栏隐藏时，通过 `WS_EX_LAYERED + WS_EX_TRANSPARENT + alpha=0` 把原生任务栏“隐形但保留渲染”；Win→开始菜单出现时仅去掉 layered → 任务栏瞬间显现，**不再用 `ShowWindow` 隐藏/重显（那样会让任务栏 XAML 空白）**。
 - **开始菜单识别**：本机 Win11 的 Start/Search 面板由 `SearchHost`（标题“搜索”）承载；检测“可见的 `SearchHost` / `StartMenuExperienceHost` 窗口”或“前台进程是它们”。DWM cloaked 窗口会被过滤。
 - **顶栏智能避让**：有最大化窗口、或任何普通窗口进入顶部 42px → 顶栏隐藏；鼠标到最顶可临时唤出；无最大化且顶部无窗口 → 常显。UWP 应用（如设置）也计入。
-- **真正的全屏（1080）最大化**：workarea 被任务栏 AppBar 锁在 1032，无法稳定设成 1080；autohide 每轮把真正的 `WS_MAXIMIZE` 窗口 `SW_RESTORE` 后设为普通窗口 `0,0,1920,1080`，避免被吸附回 1040 留白；普通窗口底边 1000..1079 也会延伸至 1080。**不再重试 SetWorkArea → 不会在 1032/1080 之间横跳。**
+- **真最大化 + workarea 1080**：workarea 设为 `0,0,1920,1080`（被重置时节流重设）；真正的 `WS_MAXIMIZE` 窗口原生铺满 `-8,-8,1936x1096` —— 保留正常最大化的隐藏边框/还原按钮，不再用 `SW_RESTORE` 转普通窗口（不会“弹回+细缝”）；普通窗口底边 1000..1079 仍延伸至 1080。
 - **统一视觉**：Windhawk Taskbar Styler DockLike 主题 + HoshinoOS 深青/青边/粉青高亮/星野光环；Taskbar Clock Customization；Start/Notification/Explorer/标题栏/按钮/快捷方式箭头等主题模组。
 - **HoshinoOS 声音事件总线**：`daemon/soundd.py` 监听 `127.0.0.1:57822`，`sounds/events.json` + ogg/wav 音效（UI 点击/悬停/错误/通知/启动/关机等）。
 - **自绘图标**：`zebar/hoshinoos/assets/hoshino_halo.png`（粉金发光斜椭圆环 + 高光弧 + 星芒），用于顶栏品牌与大栏开始按钮；旧的 `hoshino_start.png` 仅作备用。
@@ -86,7 +86,7 @@
 | --- | --- |
 | 默认（无论有无最大化窗口） | **隐藏** |
 | 鼠标到屏幕最底（`y≥1074`） | 显示 |
-| 鼠标在底部区域（`y≥920`）或菜单打开 | 保持显示 |
+| 鼠标在 Dock 区域（`y≥966`，Dock 顶 976 上方 10px）或菜单打开 | 保持显示 |
 | 指针离开底部区域 | 450ms 后隐藏 |
 | 大栏（Win / 开始菜单）显示时 | **强制隐藏；触底也不唤出** |
 | 游戏前台 | 隐藏 |
@@ -104,9 +104,9 @@
 
 ### 显示 / 最大化
 
-- 屏幕：1920×1080；任务栏 AppBar 永远把系统 workarea 保留为 `0,0,1920,1032`（`ABM_REMOVE` 被拒，`SPI_SETWORKAREA(1080)` 会被拉回）。
-- autohide 不再调用/重试 `SetWorkArea` → **workarea 稳定 1032，不会横跳**。
-- 最大化窗口每轮被 `FillMaximizedWindows(1080)` 转为普通全屏窗口 `0,0,1920,1080`；普通窗口如果底边在 1000..1079 会被延伸到 1080。→ 视觉上始终铺满 1080、**底部无空白条**。
+- 屏幕：1920×1080；`SetWorkArea(0,1080)` 生效后 workarea = `0,0,1920,1080`；若被 AppBar 重置则每 2s 节流重设一次。
+- **真最大化**：保持 `WS_MAXIMIZE`，由系统按 workarea 1080 自动布局为 `-8,-8,1936x1096`（四周隐藏边框、标题栏按钮为“还原”）；**不再** `SW_RESTORE`/转普通窗口（v0.17–v0.18 的 `FillMaximizedWindows` 会造成“点最大化后弹回普通窗口 + 左右下细缝”，v0.19 已移除）。
+- 普通窗口如果底边在 1000..1079 会被延伸到 1080；大栏显示时也不缩窗口，只覆盖底部 48px。
 - 顶栏工作区顶部为 0（不保留顶部 42px 空间）：窗口进入顶部区域时顶栏自动隐藏，保证标题栏可拖动/最大化/关闭。
 
 ---
@@ -127,7 +127,7 @@
                   ├─ 顶栏：topBlocked / maximized → 显示/隐藏
                   ├─ 小 Dock：仅触底显示；大栏打开时强制隐藏
                   ├─ 大栏：SearchHost/StartMenuExperienceHost 可见或前台 → ShowWinbar(true/false)
-                  ├─ FillMaximizedWindows(1080) 每轮 → 满屏普通窗口，无底部留白
+                  ├─ workarea 维持 0..1080 → 真最大化窗口原生铺满 1096
                   └─ ExtendWindowsToBottom(1032→1080)
 ```
 
@@ -246,7 +246,7 @@ Tatsukini-System-HoshinoOS-Theme/
 ## 兼容性与已知限制
 
 1. **任务栏渲染只在“全新登录/重启后的首次渲染”可靠**。本机实测：一旦对原生任务栏执行过 `ShowWindow` 隐藏/显示，或重启 Explorer，任务栏就会变成空白（XAML 不绘制），热应用 Taskbar Styler / 重启 Explorer 都无法恢复，只能重新登录。→ 因此当前用 **layered alpha=0** 隐藏大栏，不碰 `ShowWindow`；若某次仍遇到空白，重启 Windows 即可。**不要频繁重启 Explorer 来“修”任务栏**。
-2. **workarea 无法稳定 1080**：任务栏 AppBar 保留 48px（`ABM_REMOVE` 返回 0，`SPI_SETWORKAREA` 被拉回 1032）。本主题选择**不再重试 SetWorkArea**（避免 1032↔1080 横跳），而是把真实最大化窗口改成普通全屏窗口 `0,0,1920,1080` + 延伸普通窗口到底 → 视觉上 1080、无空白。副作用：最大化窗口在系统状态上不再算 `WS_MAXIMIZE`（标题栏按钮可能显示为“最大化”而非“还原”；再点最大化为短暂 zoom 后又被转回满屏）。
+2. **workarea 1080 与真最大化（v0.19 稳定态）**：`SetWorkArea(0,1080)` 现可成功并稳定保持（被重置时每 2s 重试一次）；真 `WS_MAXIMIZE` 窗口因此原生为 `-8,-8,1936x1096`，保留“还原”按钮、无边框细缝。若某次 AppBar 把 workarea 拉回 1032 且重试无效，最大化会暂时回落到 1048（留 40px）；可重启 Windows / 观察 `docs\autohide.log` 的 `workarea` 行。v0.17–v0.18 的 `SW_RESTORE` 全屏普通窗口方案已废弃（它导致点最大化后弹回 + 留缝）。
 3. **Win 会同时打开开始菜单和大栏**（本机开始菜单由 `SearchHost` 承载；开始菜单关闭 → 大栏隐藏）。如果某次开始菜单能用但大栏不出现，看日志 `start=True ... big=True` 是否出现以区分检测问题与任务栏渲染问题。
 4. **1920×1080 与用户路径写死**：换分辨率/用户名/安装位置需改 `topbar-autohide.ps1` 的坐标（1920/1080/1032/976/742/436/top 42）、`shell-start.ps1` 的 `$root`/Zebar/Python 路径、计划任务路径、Windhawk JSON 中的 `hoshino_halo.png` 绝对路径、`hoshino-wallpaper.ps1` 的壁纸路径；Zebar `zpack.json` 里的 436/104/42/48 尺寸与 offset 也需按屏幕改。
 5. **文件/路径与依赖**：Zebar 路径 `C:\Program Files\glzr.io\Zebar\zebar.exe`；Windhawk `C:\Program Files\Windhawk\windhawk-cli.exe`；Python 路径见 `shell-start.ps1`。没有对应工具时对应步骤会被跳过（脚本做了 Test-Path），但外壳不完整。
@@ -271,6 +271,7 @@ Tatsukini-System-HoshinoOS-Theme/
 - **v0.15–v0.16**：始终 1080 方向（后修正为不缩窗口）、任务栏不再 ShowWindow、冲突审计（移除 ExplorerBgTool、禁用 EP 残留任务、TranslucentTB 自启）。
 - **v0.17**：停止 SetWorkArea 重试（消除 workarea 1032↔1080 横跳）；最大化窗口自动 `SW_RESTORE` + 铺满 `0,0,1920,1080`（无底部空白）；**大栏/小 Dock 功能确认成功**。
 - **v0.18**：开机自启动加固——`HoshinoOS Watchdog`（补缺巡检）、`HoshinoOS Shell` 失败重启策略、`shell-start` 就绪等待/Windhawk apply 重试/`startup.log`、watchdog 日志、日志轮转；实测 watchdog 空跑/恢复与 shell-start 全链路。
+- **v0.19**：修复“点最大化后弹回普通窗口 + 左右下细缝”（去掉 `FillMaximizedWindows` 的 SW_RESTORE 转换，恢复真最大化 + workarea 1080 → `-8,-8,1936x1096`）；修复小 Dock 移出后不隐藏（底部保持区 y≥920 → y≥966）；watchdog/shell-start 的 autohide 进程匹配改为 `-File.*topbar-autohide\.ps1`，避免其他命令行提到脚本名时误判；实测还原→最大化稳定、Dock 离开 966 后隐藏。
 
 ---
 

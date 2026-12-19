@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v0.19 — 2026-12-20 02:35（最大化弹回/细缝 + Dock 不隐藏）
+
+- **最大化 bug**：v0.17–v0.18 的 `FillMaximizedWindows` 用 `SW_RESTORE` 把 zoomed 窗口转成普通全屏窗口。结果：点标题栏最大化按钮 → OS 先真最大化 → autohide 立刻恢复为普通窗口（看起来“迅速弹回未全屏”），普通窗口的 DWM 边框/圆角在左/右/下留 1–2px 细缝，按钮也变回“最大化”；且 DSH 自己还会恢复到旧的普通窗口位置（曾出现 -452,42,1920x1080）。
+  - 修复：**删掉 FillMaximizedWindows 的转换调用**；让 `SetWorkArea(0,1080)` 生效/保持（被重置时每 2s 节流重试）；真 `WS_MAXIMIZE` 窗口由系统原生铺满 `-8,-8,1936x1096`，保留隐藏边框与“还原”按钮。
+  - 实测：还原 `182,87,1535x656` → 最大化 `-8,-8,1936x1096` 稳定保持 3s；workarea 持续 1080；无 fill-screen；截图 `_maxfinal.png` 无细缝。
+- **小 Dock 移出后不隐藏**：`inBottomArea` 阈值是 `y≥920`，Dock 顶在 976 → 鼠标移到 920..975（例如 960/969）仍被当成“底部区”，所以不隐藏，直到点击别处（光标离开或菜单）。改为 **`y≥966`**（Dock 顶上方 10px）；日志实测 `cursor=990,960 → inBottom=False → 下一状态 dock=False`，窗口可见性 `dockVis=False`。
+- **watchdog/shell-start 的 autohide 进程匹配**：从 `CommandLine -like '*topbar-autohide.ps1*'` 改为 **`-match '-File.*topbar-autohide\.ps1'`**，避免其它提到脚本名的命令被误算成 autohide 实例（实测中曾导致 watchdog 误判 cmdCount=1 不启动）；pidfile+进程存活仍保留。
+- 当前：autohide 16924 存活；workarea 0,0,1920,1080；DSH `zoom=True -8,-8,1936x1096`；autohide.log 无 fill-screen；`workarea` 稳定；Dock 隐藏。
+
+
 ## v0.18 — 2026-12-20 02:12（开机自启动加固）
 
 - 开机自启动稳定性审计：01:38 开机（加固前）实跑成功（taskbar-style 01:39:06 → autohide 01:39:16 → start=True）；当前单 autohide 稳定；旧格式日志确认是 12/19 历史段，不是重复控制器。

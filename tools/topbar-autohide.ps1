@@ -352,7 +352,8 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         $inBarArea = ($cy -ge 0 -and $cy -le 46)
         $dr = [HoshinoAutoHide]::DockRect()
         $inDockArea = ($cy -ge ($dr[1] - 8) -and $cy -le $dr[3] -and $cx -ge ($dr[0] - 10) -and $cx -le ($dr[2] + 10))
-        $inBottomArea = ($cy -ge 920 -and $cy -le 1080)
+        # Stay-zone for the revealed dock: only the dock itself (top 976) plus a tiny margin.
+        $inBottomArea = ($cy -ge 966 -and $cy -le 1080)
 
         $now = [DateTime]::UtcNow
         $wantBig = $startOpen -and (-not $game)
@@ -404,20 +405,25 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             if (-not $wantBar) { $barLeaveSince = $null }
         }
 
-        # ---- workarea / fill bottom ----
-        # Do NOT fight Explorer's taskbar AppBar over the work area: SPI_SETWORKAREA(1080)
-        # is reverted to 1032 by the AppBar, and retrying made the work area oscillate
-        # 1032 <-> 1080. Leave the OS work area stable (0..1032) and keep windows visually
-        # at 1080 below via FitMaximizedWindows + ExtendWindowsToBottom (no blank strip).
-        $fitBottom = 1080
-        # Convert any true-maximized window into a full-screen ordinary window (0..1080) so
-        # the 1032 AppBar snap cannot leave a blank strip. Runs every loop; zoomed windows
-        # after the conversion are ordinary full-size windows and are skipped.
-        $fit = [HoshinoAutoHide]::FillMaximizedWindows(1080)
-        if ($fit -ne $lastFitCount) {
-            Add-Content -LiteralPath $logFile -Value ("[{0}] fill-screen normal windows: {1}" -f (Get-Date -Format 'HH:mm:ss'), $fit) -Encoding UTF8
+        # ---- workarea / maximize ----
+        # Keep the real work area at 0..1080 so genuine WS_MAXIMIZE windows natively fill the
+        # screen (rect -8,-8,1936x1096) with the normal hidden-border frame and a working
+        # Restore button. v0.17's SW_RESTORE conversion is gone (it made maximize bounce back
+        # to an ordinary window with visible frame gaps).
+        $waNow = [HoshinoAutoHide]::WorkArea()
+        if ($waNow -ne '0,0,1920,1080') {
+            if (([DateTime]::UtcNow - $lastWorkTry).TotalSeconds -gt 2) {
+                $lastWorkTry = [DateTime]::UtcNow
+                $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
+                $waAfter = [HoshinoAutoHide]::WorkArea()
+                if ($waAfter -ne $lastWork) {
+                    $lastWork = $waAfter
+                    Add-Content -LiteralPath $logFile -Value ("[{0}] workarea top=0 bottom=1080 ok={1} now={2}" -f (Get-Date -Format 'HH:mm:ss'), $ok, $waAfter) -Encoding UTF8
+                }
+            }
+        } else {
+            $lastWork = $waNow
         }
-        $lastFitCount = $fit
         $ext = [HoshinoAutoHide]::ExtendWindowsToBottom(1032, 1080)
         if ($ext -gt 0) {
             Add-Content -LiteralPath $logFile -Value ("[{0}] extended normal windows to 1080: {1}" -f (Get-Date -Format 'HH:mm:ss'), $ext) -Encoding UTF8
