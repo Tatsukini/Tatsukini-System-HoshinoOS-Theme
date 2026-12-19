@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## v0.18 — 2026-12-20 02:12（开机自启动加固）
+
+- 开机自启动稳定性审计：01:38 开机（加固前）实跑成功（taskbar-style 01:39:06 → autohide 01:39:16 → start=True）；当前单 autohide 稳定；旧格式日志确认是 12/19 历史段，不是重复控制器。
+- 新增 `tools/ensure-shell.ps1` + 计划任务 **`HoshinoOS Watchdog`**（登录+30s、每 2 分钟；最高权限；IgnoreNew）：只补缺——autohide 缺失→启动；Zebar 缺失→warmup→dock→bar；Zebar 在但窗口缺失→补窗口；soundd 未监听→启动；shell-start 进行中跳过；日志 `docs/watchdog.log`。
+  - autohide 判定用 **pidfile+进程存活 或 命令行匹配**（修复提权进程 CommandLine 在非提权查询下为空导致的误判/重复启动风险）。
+- `HoshinoOS Shell` 设置失败重启：RestartCount=3、RestartInterval=1min（需管理员；已通过 RunAs 写入）。
+- `shell-start.ps1`：`docs/startup.log` 阶段日志；等待 explorer/Shell_TrayWnd（≤30s）；等待 Windhawk（≤20s）；`apply-taskbar-style` 最多重试 3 次并验证模组 enabled；TEMP 安全修复保留。
+- `topbar-autohide.ps1`：日志 >4MB 自动轮转 `.old`；`startup.log` >512KB、`watchdog.log` >1MB 同理。
+- 实测：watchdog 空跑 `actions=none`；停 autohide 后 watchdog 自动恢复（新 pid 存活、任务栏仍 layered）；加固版 `HoshinoOS Shell` 手动触发约 10s 完成（startup.log：ready / windhawk ready / apply verified attempts=1 / autohide alive）。
+- 待下次重启复核自动启动（加固版尚未经历一次完整开机）。
+
 本主题在 2026-12-19 晚 ~ 2026-12-20 凌晨集中开发。这里保留主要版本节点（完整开发日志未入库）。
 
 ## v0.17 — 2026-12-20 01:54（当前）

@@ -18,6 +18,34 @@ function Start-ZebarWidget([string]$name) {
 # 0) Make repeated runs idempotent: stop previous HoshinoOS autohide helper, Zebar
 #    widgets and Win-key AHK first (this script runs elevated from the Shell task).
 $docs = Join-Path $root 'docs'
+$startLog = Join-Path $docs 'startup.log'
+function Start-Log([string]$m) {
+    Add-Content -LiteralPath $startLog -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8
+}
+try {
+    if ((Test-Path -LiteralPath $startLog) -and ((Get-Item -LiteralPath $startLog).Length -gt 524288)) {
+        Move-Item -LiteralPath $startLog -Destination ($startLog + '.old') -Force -ErrorAction SilentlyContinue
+    }
+} catch {}
+Start-Log ("shell-start begin pid={0} user={1} temp={2}" -f $PID, $env:USERNAME, $env:TEMP)
+
+# Wait for the shell/taskbar to exist (boot race). Up to 30s.
+try {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class HoshinoStartup {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+}
+"@ -ErrorAction Stop
+} catch { Start-Log ("add-type failed: " + $_.Exception.Message) }
+$ready = $false
+for ($i = 0; $i -lt 60; $i++) {
+    if ((Get-Process explorer -ErrorAction SilentlyContinue) -and ([HoshinoStartup]::FindWindow('Shell_TrayWnd', '') -ne [IntPtr]::Zero)) { $ready = $true; break }
+    Start-Sleep -Milliseconds 500
+}
+Start-Log ("explorer/taskbar ready={0} waitedMs={1}" -f $ready, ($i * 500))
+
 Remove-Item (Join-Path $docs 'winbar-mode.on') -Force -ErrorAction SilentlyContinue
 New-Item -ItemType File -Force -Path (Join-Path $docs 'autohide.stop') | Out-Null
 Start-Sleep -Milliseconds 1100
@@ -30,15 +58,37 @@ Get-CimInstance Win32_Process -Filter "Name='AutoHotkey64.exe'" -ErrorAction Sil
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-Process zebar -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
+Start-Log 'old helpers stopped'
 
 # 0b) Apply the HoshinoOS taskbar style (Windhawk Taskbar Styler DockLike + colors,
 #     clock format). This runs elevated here, so no UAC prompt is needed.
 $applyStyle = Join-Path $root 'tools\apply-taskbar-style.ps1'
-if (Test-Path -LiteralPath $applyStyle) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $applyStyle }
+$cli = 'C:\Program Files\Windhawk\windhawk-cli.exe'
+$whReady = $false
+for ($i = 0; $i -lt 40; $i++) {
+    if ((Test-Path -LiteralPath $cli) -and (Get-Process windhawk -ErrorAction SilentlyContinue)) { $whReady = $true; break }
+    Start-Sleep -Milliseconds 500
+}
+Start-Log ("windhawk ready={0} waitedMs={1}" -f $whReady, ($i * 500))
+if (Test-Path -LiteralPath $applyStyle) {
+    $applied = $false
+    for ($try = 1; $try -le 3; $try++) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $applyStyle
+        Start-Sleep -Milliseconds 700
+        $modsOut = & $cli mod list 2>&1 | Out-String
+        if ($modsOut -match 'windows-11-taskbar-styler\s+\S+\s+enabled') { $applied = $true; break }
+        Start-Log ("apply verify failed (attempt {0}); retrying" -f $try)
+        Start-Sleep -Seconds 2
+    }
+    Start-Log ("apply verified={0} attempts={1}" -f $applied, $try)
+} else {
+    Start-Log 'apply-taskbar-style.ps1 missing'
+}
 
 # 1) show the native Windows bar (styled HoshinoOS via Windhawk). It is shown together with
 #    the regular dock when no window is maximized and auto-hides on maximize (autohide).
 & (Join-Path $root 'tools\taskbar-hide.ps1') -Action show
+Start-Log 'taskbar-hide show done'
 
 # 2) launch Zebar widgets. Zebar 3.3.1 can leave the FIRST WebView blank on startup,
 #    so open a 1x1 transparent warmup widget first, then dock, then the top bar.
@@ -48,6 +98,7 @@ if (Test-Path -LiteralPath $zebar) {
     Start-ZebarWidget 'dock'
     Start-Sleep -Seconds 2
     Start-ZebarWidget 'bar'
+    Start-Log 'zebar widgets launched (warmup, dock, bar)'
 }
 
 # 3) start the local sound event bus (HoshinoOS Sound Bus) if not already listening.
@@ -56,6 +107,7 @@ $soundd = Join-Path $root 'daemon\soundd.py'
 $listening = Get-NetTCPConnection -LocalPort 57822 -State Listen -ErrorAction SilentlyContinue
 if ((Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath $soundd) -and -not $listening) {
     Start-Process -FilePath $python -ArgumentList @($soundd, '--startup') -WorkingDirectory (Join-Path $root 'daemon') -WindowStyle Hidden
+    Start-Log 'soundd started'
 }
 
 # 4) Win key -> native styled Start menu (disable-windows-shortcuts is disabled by
@@ -72,5 +124,9 @@ $autohideRunning = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"
     Where-Object { $_.CommandLine -like '*topbar-autohide.ps1*' -and $_.CommandLine -notlike '*-Stop*' }
 if (-not $autohideRunning) {
     Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $autohide + '"')) -WindowStyle Hidden
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 900
 }
+$ahPid = Get-Content -LiteralPath (Join-Path $docs 'autohide.pid') -ErrorAction SilentlyContinue
+$ahAlive = [bool](Get-Process -Id ([int]$ahPid) -ErrorAction SilentlyContinue)
+Start-Log ("autohide requested (wasRunning={0}) pid={1} alive={2}" -f [bool]$autohideRunning, $ahPid, $ahAlive)
+Start-Log 'shell-start done'

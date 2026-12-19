@@ -6,7 +6,7 @@
 
 ![HoshinoOS 顶栏](docs/screenshots/topbar_final.png)
 
-当前版本：**v0.17**（2026-12-20） · 许可证：[Apache-2.0](LICENSE) · 第三方声明：[NOTICE](NOTICE)
+当前版本：**v0.18**（2026-12-20） · 许可证：[Apache-2.0](LICENSE) · 第三方声明：[NOTICE](NOTICE)
 
 > 本仓库是这份 HoshinoOS 外壳的**最新可运行副本**：脚本、Zebar 组件、Windhawk 设置、
 > 音效、文档与干净的 UI 截图。运行日志、个人桌面/聊天截图、Quark 清理记录等已剔除。
@@ -21,6 +21,7 @@
 - [核心特性](#核心特性)
 - [交互规则（最终版 v0.17）](#交互规则最终版-v017)
 - [它是怎么工作的（速览）](#它是怎么工作的速览)
+- [开机自启动与稳定性（v0.18）](#开机自启动与稳定性v018)
 - [环境要求](#环境要求)
 - [仓库结构](#仓库结构)
 - [安装 / 还原](#安装--还原)
@@ -140,6 +141,23 @@
 - `windhawk/` — Windhawk 数据备份与运行设置（见下）。
 - 详细实现/踩坑见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；冲突审计见 [docs/THIRD_PARTY_AND_CONFLICTS.md](docs/THIRD_PARTY_AND_CONFLICTS.md)。
 
+### 开机自启动与稳定性（v0.18）
+
+- **计划任务**
+  - `HoshinoOS Shell`：登录后延迟 10s；最高权限；`IgnoreNew`；`RestartCount=3`、`RestartInterval=1min`；动作 `start-shell.ps1` → `shell-start.ps1`。
+  - `HoshinoOS Watchdog`：登录后 30s 起 + 每 2 分钟重复；最高权限；执行 `tools/ensure-shell.ps1`。**只补缺，不重启 Explorer/Zebar**：autohide 缺失→启动；Zebar 缺失→补启 warmup→dock→bar；Zebar 在但 bar/dock 窗口缺失→只补该窗口；soundd 未监听→启动；`shell-start/start-shell` 运行中则跳过。日志 `docs/watchdog.log`。
+  - `HoshinoOS Wallpaper`：登录 + 每 15 分钟（可选）。
+- **`shell-start` 加固**
+  - 写 `docs/startup.log`（每阶段时间戳）；启动前等待 explorer + `Shell_TrayWnd` 就绪（最多 30s）；等待 Windhawk 进程/CLI 就绪（最多 20s）。
+  - `apply-taskbar-style.ps1` 最多重试 3 次，并验证 `windows-11-taskbar-styler` 为 enabled 后才算成功。
+  - 开头强制 `TEMP/TMP` 到本地 Temp（防开机 `O:\Temp` 未就绪导致 Add-Type 失败）；关键阶段全部记入 `startup.log`。
+- **日志轮转**：`autohide.log > 4MB`、`startup.log > 512KB`、`watchdog.log > 1MB` 自动转 `.old`。
+- **实测（02:11–02:12）**
+  - watchdog 空跑：`actions=none`（`autohide=True pid=... pidAlive=True cmdCount=1`，无重复进程）。
+  - 恢复测试：`autohide.stop` 停掉 autohide → watchdog 日志 `autohide missing -> starting` → 新 autohide 存活、任务栏仍 layered、状态恢复；随后仅 1 个 autohide。
+  - 手动触发加固后的 `HoshinoOS Shell`：`startup.log` 02:11:45 begin → 02:11:47 old helpers stopped / windhawk ready → 02:11:48 apply verified=True attempts=1 → 02:11:53 Zebar launched → 02:11:55 autohide pid 13684 alive → done（约 10s）。
+- **注意**：本机 01:38 那次开机（加固前）实跑成功（taskbar-style 01:39:06 → autohide 01:39:16 → `start=True`）。加固后的版本目前只做了手动任务触发测试；**下次重启**后可看 `docs/startup.log` 与 `docs/watchdog.log` 复核自动启动。watchdog 只保证“组件在跑”，任务栏若出现会话级渲染损坏仍需重启 Windows（它不会重启 Explorer）。
+
 ---
 
 ## 环境要求
@@ -177,6 +195,7 @@ Tatsukini-System-HoshinoOS-Theme/
 ├─ tools/
 │  ├─ topbar-autohide.ps1          ★ 顶栏/小Dock/大栏/全屏逻辑（核心）
 │  ├─ shell-start.ps1 / start-shell.ps1
+│  ├─ ensure-shell.ps1             ★ Watchdog：补启 autohide / Zebar / soundd
 │  ├─ apply-taskbar-style.ps1      写入 Windhawk 设置 & 时钟
 │  ├─ taskbar-styler-settings.json DockLike + HoshinoOS 主题
 │  ├─ taskbar-hide.ps1 / desktop-icons.ps1 / hoshino-wallpaper.ps1
@@ -251,6 +270,7 @@ Tatsukini-System-HoshinoOS-Theme/
 - **v0.13–v0.14**：修复开机 TEMP 导致 autohide 不启动；禁用 TranslucentTB；发现 Win 开始菜单=SearchHost，修复大栏检测；大栏显示改用 layered。
 - **v0.15–v0.16**：始终 1080 方向（后修正为不缩窗口）、任务栏不再 ShowWindow、冲突审计（移除 ExplorerBgTool、禁用 EP 残留任务、TranslucentTB 自启）。
 - **v0.17**：停止 SetWorkArea 重试（消除 workarea 1032↔1080 横跳）；最大化窗口自动 `SW_RESTORE` + 铺满 `0,0,1920,1080`（无底部空白）；**大栏/小 Dock 功能确认成功**。
+- **v0.18**：开机自启动加固——`HoshinoOS Watchdog`（补缺巡检）、`HoshinoOS Shell` 失败重启策略、`shell-start` 就绪等待/Windhawk apply 重试/`startup.log`、watchdog 日志、日志轮转；实测 watchdog 空跑/恢复与 shell-start 全链路。
 
 ---
 

@@ -183,3 +183,33 @@ powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\tatsukini\Desktop\
 | 最大化窗口底部有空白 | 确认 v0.17 的 `FillMaximizedWindows(1080)` 每轮在跑（日志 `fill-screen normal windows: N`）；若是旧窗口（不是 zoomed），用 `ExtendWindowsToBottom` 覆盖普通窗口。 |
 | 顶栏压住标题栏/拖不动 | 顶栏规则基于 `TopRegionBlocked(42)`：窗口进入顶部 42px 时自动隐藏；若某类窗口未被识别为普通窗口（toolwindow/特殊类），需加到/移除排除列表。 |
 | Win 键没反应 | 看 Windhawk 是否启用了 `disable-windows-shortcuts`（必须 disabled）；本主题不启动 AHK。 |
+
+## 10. v0.18 开机自启动 / Watchdog（新增）
+
+除了 `HoshinoOS Shell`，还需要一个巡检任务 `HoshinoOS Watchdog`；它只补缺、不重启 Explorer/正在运行的组件：
+
+```powershell
+$root = 'C:\Users\tatsukini\Desktop\HoshinoOS'
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\tools\ensure-shell.ps1`""
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+$settings.RestartCount = 2; $settings.RestartInterval = 'PT1M'
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$trigger.Delay = 'PT30S'
+$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
+Register-ScheduledTask -TaskName 'HoshinoOS Watchdog' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+```
+
+`HoshinoOS Shell` 失败重启（管理员运行）：
+
+```powershell
+$t = Get-ScheduledTask -TaskName 'HoshinoOS Shell'; $t.Settings.RestartCount = 3; $t.Settings.RestartInterval = 'PT1M'; Set-ScheduledTask -TaskName 'HoshinoOS Shell' -Settings $t.Settings
+```
+
+验证：
+
+- `Start-ScheduledTask -TaskName 'HoshinoOS Watchdog'`；几秒后看 `docs\watchdog.log`：正常应为 `actions=none`、`autohide=True ... pidAlive=True`，只有一个 autohide。
+- 恢复测试（可选）：`New-Item docs\autohide.stop` → 等 ~2s → 删除 → 运行 watchdog → `watchdog.log` 应出现 `autohide missing -> starting`、`autohide after start ... alive=True`；`autohide.pid` 更新、任务栏仍 layered（`GetWindowLong(-20)` 含 0x800A8 的 layered/transparent 位）。
+- 重启后看 `docs\startup.log`：`explorer/taskbar ready`、`windhawk ready`、`apply verified=True attempts=1`、`autohide requested ... alive=True`、`shell-start done`；`docs\watchdog.log` 登录 30s 后首次 `actions=none`。
+- 日志：`autohide.log` >4MB、`startup.log` >512KB、`watchdog.log` >1MB 自动转 `.old`（轮转发生时会保留最近日志；排查重启时先看 `.old` 的前一段）。
+- 注意：Watchdog 不能修复“任务栏渲染会话级损坏”；若大栏/任务栏空白但 `start=True big=True`，请重启 Windows，不要重启 Explorer。

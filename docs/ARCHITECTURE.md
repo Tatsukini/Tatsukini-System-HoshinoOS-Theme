@@ -149,3 +149,22 @@ $wantBig   = $startOpen -and -not $game
 - v0.13–v0.14：TEMP/O:\Temp 根因；TranslucentTB XAML diagnostics；SearchHost 开始菜单确认（`StartHostForeground`）。
 - v0.15：始终 1080 方向 + layered 任务栏隐藏（首次大栏成功）；v0.16：审计/移除 ExplorerBgTool、禁用 EP 残留任务、TranslucentTB 自启。
 - v0.17：去掉 SetWorkArea 重试（消除横跳）+ `FillMaximizedWindows` 全屏化（消除底部空白）；用户确认大栏/小 Dock 成功。
+
+## 11. v0.18 开机自启动加固
+
+- **计划任务**
+  - `HoshinoOS Shell`：`AtLogOn` 延迟 PT10S；最高权限；`IgnoreNew`；`RestartCount=3` / `RestartInterval=PT1M`；`ExecutionTimeLimit=PT0S`；`StartWhenAvailable=true`。
+  - `HoshinoOS Watchdog`：`AtLogOn` 延迟 PT30S + `Repetition.Interval=PT2M`（无结束时间）；最高权限；`IgnoreNew`；5 分钟执行上限；动作 `tools\ensure-shell.ps1`。
+  - `HoshinoOS Wallpaper`：登录 + 每 15 分钟（可选）。
+- **`ensure-shell.ps1` 判定逻辑**
+  - 若存在 `shell-start.ps1` / `start-shell.ps1` 的 powershell 进程 → `skip: shell-start in progress`，退出（避免抢跑/重复启动）。
+  - autohide：`autohide.pid` 指向的进程存活 **或** 命令行匹配 `*topbar-autohide.ps1*`（排除 `-Stop`）→ alive；否则启动，等待 900ms 后用新 pidfile 验证 alive。
+    - 注意：**提权进程的 WMI CommandLine 在非提权查询时可能为空**；所以不能只靠 CommandLine 判断 alive，必须结合 pidfile。
+  - Zebar：无 `zebar` 进程 → warmup(3s) → dock(2s) → bar；有进程但 `FindWindow("Tauri Window","Zebar - hoshinoos / bar|/ dock")` 缺失 → 只启动缺失的 widget。
+  - soundd：57822 未监听 → 启动 `daemon\soundd.py --startup`。
+  - 日志：`docs\watchdog.log`（每次 `check: autohide=<bool> pid=<pid> pidAlive=<bool> cmdCount=<n> zebarProc=... barWin=... dockWin=... actions=...`）；>1MB 转 `.old`。
+- **`shell-start.ps1` 阶段（`docs\startup.log`）**：`shell-start begin` → `explorer/taskbar ready` → `old helpers stopped` → `windhawk ready` → `apply verified` → `taskbar-hide show done` → `zebar widgets launched` → `soundd started`（如需要）→ `autohide requested (wasRunning=...) pid=... alive=...` → `shell-start done`。
+  - 等待 explorer+`Shell_TrayWnd` ≤30s；等待 Windhawk 进程+CLI ≤20s；apply 重试最多 3 次（每次 700ms 后 `windhawk-cli mod list` 验证 `windows-11-taskbar-styler ... enabled`）。
+- **日志轮转**：autohide.log >4MB、startup.log >512KB、watchdog.log >1MB → 改名 `.old`。
+- **验证记录**：watchdog 空跑 `actions=none`（修复 pid 判定后）；`autohide.stop` 停掉 autohide → watchdog 日志 `autohide missing -> starting` → `autohide after start pid=4284 alive=True` → 新 autohide 写日志并恢复 layered（ex=0x800A8）；加固版 shell-start 手动触发 10s 完成（startup.log 02:11:45→02:11:55），apply verified attempts=1。
+- **开机实测（加固前）**：01:38:34 开机 → `apply-taskbar-style` 01:39:06 成功 → `autohide v0.11 start` 01:39:16 → 01:39:20 `start=True big=True`；用户确认大栏/小 Dock 成功。加固版完整开机还需下次重启观察 `startup.log`/`watchdog.log`。

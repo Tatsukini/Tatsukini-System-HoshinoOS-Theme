@@ -330,6 +330,12 @@ $lastFitCount = -1
 $lastState = ''
 $logThrottle = [DateTime]::MinValue
 
+try {
+    if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 4194304)) {
+        Move-Item -LiteralPath $logFile -Destination ($logFile + '.old') -Force -ErrorAction SilentlyContinue
+    }
+} catch {}
+
 Add-Content -LiteralPath $logFile -Value ("[{0}] autohide v0.11 start pid={1} workarea={2}" -f (Get-Date -Format 'HH:mm:ss'), $PID, [HoshinoAutoHide]::WorkArea()) -Encoding UTF8
 
 while (-not (Test-Path -LiteralPath $stopFile)) {
