@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## v0.23 — 2026-12-22 04:10（游戏 HUD + Win+G 遮罩 + 游戏模式不改 workarea）
+
+- **游戏模式 workarea 修正**：进/出游戏模式不再改 workarea，始终 0..1080（v0.21/0.22 曾临时切 1032，已移除）；游戏模式仅隐藏顶栏/小 Dock、显示原生任务栏、停自动化、HUD 显示。
+- **游戏 HUD**：新 Zebar `hud` widget（300×104，`1606,14`，topmost、click-through/noactivate）：刷新率（DWM rateRefresh，75Hz）/ 计算帧率 Presented FPS / 实际输出帧率 Displayed FPS / 目标进程。`Win+G` 切换 `docs\hud.off` 遮罩；默认开、仅游戏模式显示；退出游戏模式 HUD 隐藏。
+- **Win+G 解绑 Xbox Game Bar**：`disable-windows-shortcuts` 由禁用改为启用，设置 `DisableWinKey=0 / DisableCtrlEsc=0 / DisableWinG=1`（apply-taskbar-style 每次启动写入）；Win/开始菜单保持原生。
+- **低级键盘钩子（WH_KEYBOARD_LL）**：Win+G 被系统占用（RegisterHotKey 1409），改由 autohide hook 接管：G down 时实时判断 Win（跟踪 `_winDown`，吞 Win-up 防开始菜单）/ Ctrl+Alt（跟踪+GetAsyncKeyState）；Win+G=HUD mask，Ctrl+Alt+G（+Shift 亦可）=游戏模式；Win 单独按仍 `start=True`。之前 `GetAsyncKeyState(Win)` 因吞 Win-up 残留导致 Ctrl+Alt+G 被误判为 Win+G，已改为显式跟踪。
+- **FPS 采集**：`daemon/hud_collector.py`（PresentMon 2.6.1 MIT，tools/presentmon/ 附 LICENSE/THIRD_PARTY）：游戏模式内启 `PresentMon --output_stdout --no_console_stats --stop_existing_session --session_name HoshinoOS-HUD-<pid>`，解析 MsBetweenPresents / MsBetweenDisplayChange，聚合 2.5s → `docs/hud_metrics.json`；退出游戏模式停 PresentMon + `logman stop`；soundd `/hud` 读指标 + 前景 PID 选择 + DWM 刷新率；`/game/*` 已有、play_event 游戏模式静音。
+- **重要限制与最终方案**：Windows 11 上 PresentMon 仅能在 RunAs/UAC 提权的交互进程启动（Task Scheduler 最高权限用户任务、SYSTEM、WTSQueryUserToken linked token、CreateProcessAsUserW 均 ETW access denied；SYSTEM 在 session 0 另报 failed to create hotkey window）。因此提供桌面快捷方式 `HoshinoOS FPS 采集（管理员）.lnk` → `tools/start-hud-elevated.vbs`（ShellExecute runas）→ 隐藏 `start-hud-elevated.ps1` → `python hud_collector.py --direct`。失败的 SYSTEM `HoshinoOS HUD Collector` 任务已移除；不启动采集器时 HUD 显示刷新率，FPS 显示 `--` 并提示管理员快捷方式。
+- **实测**：shortcut UAC 启动 collector（admin=True direct=True）→ PresentMon 运行（cmd→PresentMon session 1）→ `/hud` 真实数据 `computed=78.1 output=2.7 target=cloudmusic.exe` / `2.0/1.6 msedgewebview2`；Win+G `hud.off` 切换 & HUD 显隐；Ctrl+Alt+G 退出/进入游戏模式；退出后 PresentMon 停止、HUD 隐藏、workarea 仍 1080；再进恢复 HUD+FPS。截图 docs/screenshots/hud_live.png、bar_gamebtn.png。
+- 仍待重启：任务栏 XAML 恢复/大栏视觉、NEON SCOPE / MIXLINE 重试。
+
+## v0.22 — 2026-12-22 03:48（真 1080 最大化 + 大栏仅开始菜单 + workarea 1080 兜底）
+
+- 反馈：v0.21 的“最大化时大栏填 1032..1080”方案在任务栏 XAML 未恢复（或 DSH 全屏）时，底部显示一条 48px 空白；且最大化只能拿到 1032 高。
+- 调整：正常模式 workarea 设回 **0,0,1920,1080**（启动时设置；被 AppBar 重置时每 2s 节流重试，日志 `workarea -> 1080 ok=...`）；真 `WS_MAXIMIZE` 原生铺满 **`-8,-8,1936x1096`**（0..1080）——**不写普通窗口、不 SW_RESTORE、不 Extend**。
+- 大栏规则回到 **只在开始菜单打开时显示**；若 `workarea != 1080` 且存在最大化窗口，则自动回退显示大栏填 `1032..1080`（避免任何空白）。
+- 游戏模式仍 workarea 1032 + 原生任务栏 + 零自动化；退出恢复 1080。
+- 实测（03:47）：autohide 15940；`workarea startup -> 1080 ok=True`；DSH `max=True rect=-8,-8,1936x1096`（底 1088），截图 `_v022_max_bottom.png` 无空白；还原 `540,302,1296x705` → 再最大化 `1936x1096`；开始菜单 `big=True`→Esc `big=False`；游戏模式 ON `1936x1048/1032` → OFF `1936x1096/1080`。
+- 仍待重启：任务栏 XAML 恢复、大栏视觉、NEON SCOPE / MIXLINE 重试。
+
 ## v0.21 — 2026-12-22 03:20（大降侵入：零窗口强改 + 游戏模式 + 静默守护 + 兼容性）
 
 ### 问题根因（两天使用反馈）

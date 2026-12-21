@@ -56,6 +56,30 @@
       ]
     },
     {
+      "name": "hud",
+      "htmlPath": "./hud.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": false,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": ["*.html", "*.css", "*.js", "assets/*.png"],
+      "caching": { "defaultDuration": 0, "rules": [] },
+      "privileges": { "shellCommands": [] },
+      "presets": [
+        {
+          "name": "default",
+          "anchor": "top_right",
+          "offsetX": "0px",
+          "offsetY": "0px",
+          "width": "300px",
+          "height": "104px",
+          "monitorSelection": { "type": "all" },
+          "dockToEdge": { "enabled": false, "edge": null, "windowMargin": "0px" }
+        }
+      ]
+    },
+    {
       "name": "winrail",
       "htmlPath": "./winrail.html",
       "zOrder": "top_most",

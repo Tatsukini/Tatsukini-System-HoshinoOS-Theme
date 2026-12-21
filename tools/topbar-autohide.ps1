@@ -26,6 +26,7 @@ $logFile = Join-Path $docs 'autohide.log'
 $dwellMs = 450
 $pollMs = 80
 $gameModeFile = Join-Path $docs 'game-mode.on'
+$hudOffFile = Join-Path $docs 'hud.off'
 
 # v0.21: logging must NEVER kill the helper. All log writes go through this safe wrapper.
 function Write-Log([string]$m) {
@@ -136,18 +137,90 @@ public static class HoshinoAutoHide {
     [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
     public const int HOTKEY_GAME = 0x484F;
     public const int HOTKEY_GAME_ALT = 0x4850;
+    public const int HOTKEY_HUD = 0x4851;
     public static bool RegisterGameHotkey() {
         bool a = RegisterHotKey(IntPtr.Zero, HOTKEY_GAME, 0x4003, 0x47);      // Ctrl+Alt+G
         bool b = RegisterHotKey(IntPtr.Zero, HOTKEY_GAME_ALT, 0x4007, 0x47); // Ctrl+Alt+Shift+G
         return a || b;
     }
-    public static bool GameHotkeyPressed() {
-        MSG m; bool got = false;
-        while (PeekMessage(out m, IntPtr.Zero, 0x0312, 0x0312, 1)) {
-            int id = m.wParam.ToInt32();
-            if (id == HOTKEY_GAME || id == HOTKEY_GAME_ALT) got = true;
+    public static bool RegisterHudHotkey() {
+        return RegisterHotKey(IntPtr.Zero, HOTKEY_HUD, 0x4008, 0x47); // Win+G (MOD_WIN | MOD_NOREPEAT)
+    }
+    // Win+G is reserved by Windows/Game Bar (RegisterHotKey -> 1409), so intercept it with a
+    // low-level keyboard hook. Win alone still opens Start natively; Win+G is swallowed and toggles HUD.
+    [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string lpModuleName);
+    public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] public struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public IntPtr dwExtraInfo; }
+    static LowLevelKeyboardProc _hookProc;
+    static IntPtr _hookHandle = IntPtr.Zero;
+    static bool _gDown = false, _swallowWinUp = false, _hudToggleReq = false, _gameToggleReq = false, _gameChord = false, _ctrlDown = false, _altDown = false, _winDown = false;
+    static IntPtr _KeyboardHook(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode >= 0) {
+            var k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+            int msg = wParam.ToInt32();
+            bool down = (msg == 0x0100 || msg == 0x0104);
+            bool up = (msg == 0x0101 || msg == 0x0105);
+            if (k.vkCode == 0x5B || k.vkCode == 0x5C) { // LWIN / RWIN
+                if (down) _winDown = true;
+                if (up) {
+                    if (_swallowWinUp) { _winDown = false; _swallowWinUp = false; return (IntPtr)1; }
+                    _winDown = false;
+                }
+                return CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+            }
+            if (k.vkCode == 0x11 || k.vkCode == 0xA2 || k.vkCode == 0xA3) { _ctrlDown = down; return CallNextHookEx(_hookHandle, nCode, wParam, lParam); }
+            if (k.vkCode == 0x12 || k.vkCode == 0xA4 || k.vkCode == 0xA5) { _altDown = down; return CallNextHookEx(_hookHandle, nCode, wParam, lParam); }
+            if (k.vkCode == 0x47) { // G
+                if (down) {
+                    bool winNow = _winDown;
+                    if (winNow) {
+                        if (!_gDown) _hudToggleReq = true;
+                        _gDown = true; _swallowWinUp = true;
+                        return (IntPtr)1;
+                    }
+                    bool ctrlNow = _ctrlDown || ((GetAsyncKeyState(0x11) & 0x8000) != 0) || ((GetAsyncKeyState(0xA2) & 0x8000) != 0) || ((GetAsyncKeyState(0xA3) & 0x8000) != 0);
+                    bool altNow = _altDown || ((GetAsyncKeyState(0x12) & 0x8000) != 0) || ((GetAsyncKeyState(0xA4) & 0x8000) != 0) || ((GetAsyncKeyState(0xA5) & 0x8000) != 0);
+                    if (ctrlNow && altNow) {
+                        if (!_gDown) _gameToggleReq = true;
+                        _gDown = true; _gameChord = true;
+                        return (IntPtr)1;
+                    }
+                } else if (up) {
+                    if (_gDown) {
+                        bool swallow = _swallowWinUp || _gameChord;
+                        _gDown = false;
+                        if (_gameChord) _gameChord = false;
+                        if (swallow) return (IntPtr)1;
+                    }
+                }
+            }
         }
-        return got;
+        return CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+    }
+    public static bool InstallHudKeyHook() {
+        _hookProc = _KeyboardHook;
+        _hookHandle = SetWindowsHookEx(13, _hookProc, GetModuleHandle(null), 0); // WH_KEYBOARD_LL
+        return _hookHandle != IntPtr.Zero;
+    }
+    public static bool ConsumeHudToggle() { bool v = _hudToggleReq; _hudToggleReq = false; return v; }
+    public static bool ConsumeGameToggle() { bool v = _gameToggleReq; _gameToggleReq = false; return v; }
+    // bit 1 = game-mode toggle hotkey, bit 2 = HUD mask toggle hotkey (Win+G)
+    public static int PollHotkeys() {
+        MSG m; int mask = 0;
+        while (PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) {
+            int id = m.wParam.ToInt32();
+            if (m.message == 0x0312) {
+                if (id == HOTKEY_GAME || id == HOTKEY_GAME_ALT) mask |= 1;
+                if (id == HOTKEY_HUD) mask |= 2;
+            }
+        }
+        if (ConsumeGameToggle()) mask |= 1;
+        if (ConsumeHudToggle()) mask |= 2;
+        return mask;
     }
 
     public static int[] Cursor() { POINT p; if (!GetCursorPos(out p)) return new int[] { -1, -1 }; return new int[] { p.X, p.Y }; }
@@ -240,6 +313,20 @@ public static class HoshinoAutoHide {
     public static void ShowDock(bool show) {
         IntPtr h = FindWindow("Tauri Window", "Zebar - hoshinoos / dock");
         if (h != IntPtr.Zero) { ShowWindowAsync(h, show ? 4 : 0); if (show) RaiseTopmost(h); }
+    }
+    // v0.23 game HUD overlay (Zebar hud widget). Top-right, click-through, no focus.
+    public static void ShowHud(bool show) {
+        IntPtr h = FindWindow("Tauri Window", "Zebar - hoshinoos / hud");
+        if (h == IntPtr.Zero) return;
+        if (show) {
+            int ex = GetWindowLong(h, -20);
+            SetWindowLong(h, -20, ex | 0x20 | 0x08000000); // WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
+            SetWindowPos(h, (IntPtr)(-1), 1606, 14, 300, 104, 0x0010); // topmost, no activate, move+size
+            ShowWindowAsync(h, 4);
+            RaiseTopmost(h);
+        } else {
+            ShowWindowAsync(h, 0);
+        }
     }
 
     // Real Explorer taskbar: empty title (Zebar's fake helper window has title Shell_TrayWnd).
@@ -347,10 +434,13 @@ $dockShown = $false
 $bigBarShown = $false
 $barLeaveSince = $null
 $dockLeaveSince = $null
+$lastWork = ''
+$lastWorkTry = [DateTime]::MinValue
 $lastState = ''
 $logThrottle = [DateTime]::MinValue
 $inGameMode = $false
 $lastHeartbeat = [DateTime]::UtcNow
+$hudShown = $null
 
 try {
     if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 1048576)) {
@@ -358,47 +448,67 @@ try {
     }
 } catch {}
 
-Write-Log ("autohide v0.21 start pid={0} workarea={1}" -f $PID, [HoshinoAutoHide]::WorkArea())
-$hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey()
-Write-Log ("game hotkey Ctrl+Alt+G registered={0}" -f $hotkeyOk)
-# Normalize to Windows' native work area (taskbar 48px) ONCE. Never force 1080, never move windows.
+Write-Log ("autohide v0.23 start pid={0} workarea={1}" -f $PID, [HoshinoAutoHide]::WorkArea())
+$hudHookOk = [HoshinoAutoHide]::InstallHudKeyHook()
+$hotkeyOk = $hudHookOk
+$hudHotkeyOk = $false
+if (-not $hudHookOk) {
+    # Fallback only if the low-level hook could not be installed (RegisterHotKey alone cannot bind Win+G).
+    $hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey()
+    $hudHotkeyOk = [HoshinoAutoHide]::RegisterHudHotkey()
+}
+Write-Log ("keyboard hook: Win+G=HUD mask, Ctrl+Alt+G=game mode | hook={0} fallbackGame={1} fallbackHud={2}" -f $hudHookOk, $hotkeyOk, $hudHotkeyOk)
+# v0.22/v0.23: workarea 0..1080 in BOTH normal and game mode (game mode must not change workarea).
+# Real maximized windows fill 1080 natively (no SW_RESTORE / SetWindowPos on apps). Fallback:
+# if 1080 cannot be set while a window is maximized, show the big bar to fill 1032..1080.
 $waStart = [HoshinoAutoHide]::WorkArea()
-if ($waStart -ne '0,0,1920,1032') {
+if ($waStart -ne '0,0,1920,1080') {
     try {
-        $ok = [HoshinoAutoHide]::SetWorkArea(0, 1032)
-        Write-Log ("workarea normalize -> 1032 ok={0} now={1}" -f $ok, [HoshinoAutoHide]::WorkArea())
+        $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
+        Write-Log ("workarea startup -> 1080 ok={0} now={1}" -f $ok, [HoshinoAutoHide]::WorkArea())
     } catch {}
 }
 
 while (-not (Test-Path -LiteralPath $stopFile)) {
     try {
-        # ---- game-mode hotkey: toggle flag file (also toggled by top-bar button via soundd) ----
-        if ($hotkeyOk -and [HoshinoAutoHide]::GameHotkeyPressed()) {
+        # ---- hotkeys: Ctrl+Alt+G toggles game mode; Win+G toggles HUD mask (docs\hud.off) ----
+        $hk = [HoshinoAutoHide]::PollHotkeys()
+        if ($hk -band 1) {
             if (Test-Path -LiteralPath $gameModeFile) { Remove-Item -LiteralPath $gameModeFile -Force -ErrorAction SilentlyContinue }
             else { Set-Content -LiteralPath $gameModeFile -Value 'on' -Encoding ASCII }
         }
+        if ($hk -band 2) {
+            if (Test-Path -LiteralPath $hudOffFile) { Remove-Item -LiteralPath $hudOffFile -Force -ErrorAction SilentlyContinue }
+            else { Set-Content -LiteralPath $hudOffFile -Value 'on' -Encoding ASCII }
+            Write-Log ("Win+G: HUD mask -> " + $(if (Test-Path -LiteralPath $hudOffFile) { 'off' } else { 'on' }))
+        }
         $gameMode = Test-Path -LiteralPath $gameModeFile
+        $hudOn = -not (Test-Path -LiteralPath $hudOffFile)
         if ($gameMode) {
-            # v0.21 game mode: native shell only. No dock/bar, no big-bar rules, no window/workarea
-            # automation, no desktop switching. Native taskbar stays visible; poll flag/hotkey only.
+            # v0.21+ game mode: native shell only. No dock/bar, no big-bar rules, no window/workarea
+            # automation, no desktop switching. Workarea is NOT changed (stays 1080). HUD optional.
             if (-not $inGameMode) {
                 $inGameMode = $true
                 if (-not $hotkeyOk) { $hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey() }
-                try {
-                    if ([HoshinoAutoHide]::WorkArea() -ne '0,0,1920,1032') { [HoshinoAutoHide]::SetWorkArea(0, 1032) | Out-Null }
-                } catch {}
+                if (-not $hudHotkeyOk) { $hudHotkeyOk = [HoshinoAutoHide]::RegisterHudHotkey() }
                 $lastState = ''
-                Write-Log ("GAME MODE ON; native taskbar, overlays off, no window automation, workarea={0}" -f [HoshinoAutoHide]::WorkArea())
+                Write-Log ("GAME MODE ON; native taskbar, no window/workarea automation, workarea={0}" -f [HoshinoAutoHide]::WorkArea())
             }
             if ($lastBigBar -ne $true) { [HoshinoAutoHide]::ShowWinbar($true); $lastBigBar = $true; $bigBarShown = $true }
             if ($lastAppliedBar -ne $false) { [HoshinoAutoHide]::ShowBar($false); $lastAppliedBar = $false; $barShown = $false; $barLeaveSince = $null }
             if ($lastAppliedDock -ne $false) { [HoshinoAutoHide]::ShowDock($false); $lastAppliedDock = $false; $dockShown = $false; $dockLeaveSince = $null }
+            if ($hudOn) {
+                if ($hudShown -ne $true) { [HoshinoAutoHide]::ShowHud($true); $hudShown = $true; Write-Log 'HUD shown (game mode)' }
+            } elseif ($hudShown -ne $false) {
+                [HoshinoAutoHide]::ShowHud($false); $hudShown = $false; Write-Log 'HUD hidden (mask off)'
+            }
             Start-Sleep -Milliseconds 200
             continue
         }
         if ($inGameMode) {
             $inGameMode = $false
             $lastState = ''
+            if ($hudShown -ne $false) { [HoshinoAutoHide]::ShowHud($false); $hudShown = $false }
             Write-Log 'GAME MODE OFF; resume normal rules'
         }
         $max = [HoshinoAutoHide]::HasMaximizedWindow()
@@ -417,10 +527,26 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         $inBottomArea = ($cy -ge 966 -and $cy -le 1080)
 
         $now = [DateTime]::UtcNow
-        # v0.21: big bar = Start menu open OR any maximized window. With native 1032 workarea the
-        # maximized window fills 0..1032 and the taskbar (1032..1080) fills the bottom strip with
-        # zero window resizing. No FillMaximizedWindows / ExtendWindowsToBottom.
-        $wantBig = ($startOpen -or $max) -and (-not $game)
+        # v0.22: keep workarea at 0..1080 (throttled retry 2s) so true WS_MAXIMIZE fills 1096
+        # natively; no window resizing at all. Fallback: if workarea is still 1032 while a window
+        # is maximized, show the big bar (taskbar 1032..1080) so there is no blank bottom strip.
+        $waNow = [HoshinoAutoHide]::WorkArea()
+        if ($waNow -ne '0,0,1920,1080') {
+            if (([DateTime]::UtcNow - $lastWorkTry).TotalSeconds -gt 2) {
+                $lastWorkTry = [DateTime]::UtcNow
+                $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
+                $waAfter = [HoshinoAutoHide]::WorkArea()
+                if ($waAfter -ne $lastWork) {
+                    $lastWork = $waAfter
+                    Write-Log ("workarea -> 1080 ok={0} now={1}" -f $ok, $waAfter)
+                }
+                $waNow = $waAfter
+            }
+        } else {
+            $lastWork = $waNow
+        }
+        # Big bar = Start menu open; or fallback when max + workarea 1080 unavailable.
+        $wantBig = ($startOpen -or ($max -and ($waNow -ne '0,0,1920,1080'))) -and (-not $game)
 
         # ---- top bar ----
         $topBase = (-not $max) -and (-not $topBlocked)
@@ -440,7 +566,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             $wantDock = (($now - $dockLeaveSince).TotalMilliseconds -lt $dwellMs)
         } else { $wantDock = $false }
 
-        # ---- big Windows bar = Start menu open OR a maximized window exists ----
+        # ---- big Windows bar = Start menu open (or fallback for max when workarea 1080 failed) ----
         if ($wantBig -ne $lastBigBar) {
             [HoshinoAutoHide]::ShowWinbar($wantBig)
             $lastBigBar = $wantBig
@@ -468,12 +594,13 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             $lastAppliedBar = $wantBar; $barShown = $wantBar
             if (-not $wantBar) { $barLeaveSince = $null }
         }
+        if ($hudShown -ne $false) { [HoshinoAutoHide]::ShowHud($false); $hudShown = $false }
 
-        # v0.21: NO window or workarea manipulation here (no Fill/Fit/Extend/SetWorkArea loop).
-        # Native 1032 workarea + big bar shown when maximized = full bottom strip, no gaps, no fight.
+        # v0.21/v0.22: NO window manipulation here (no Fill/Fit/Extend/SetWindowPos).
+        # workarea is only nudged to 1080 (never any app window touched).
 
         # State log WITHOUT cursor (only meaningful transitions -> tiny log, far less disk I/O).
-        $state = "max=$max game=$game start=$startOpen topBlocked=$topBlocked tb=$([HoshinoAutoHide]::TaskbarVisible()) big=$bigBarShown bar=$barShown dock=$dockShown workarea=$([HoshinoAutoHide]::WorkArea())"
+        $state = "max=$max game=$game start=$startOpen topBlocked=$topBlocked tb=$([HoshinoAutoHide]::TaskbarVisible()) big=$bigBarShown bar=$barShown dock=$dockShown hud=$hudShown workarea=$([HoshinoAutoHide]::WorkArea())"
         if ($state -ne $lastState) {
             $lastState = $state
             Write-Log $state

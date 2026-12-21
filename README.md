@@ -1,7 +1,7 @@
 # Tatsukini-System-HoshinoOS-Theme
 
 > **HoshinoOS for Windows 11** — Zebar 顶栏 + 自动隐藏悬浮 Dock + HoshinoOS 风格的原生 Windows 大底栏。
-> 当前 **v0.21（2026-12-22）**：大幅降低侵入性——不再移动/缩放任何窗口、不再改 workarea 1080、游戏模式、静默守护、精简 Windhawk 注入。
+> 当前 **v0.23（2026-12-22）**：零窗口强改＋真最大化铺满 1080（workarea 1080，游戏模式也不改）＋**游戏 HUD（刷新率 / 计算帧率 / 实际输出帧率）**＋**Win+G 遮罩开关**＋游戏模式＋静默守护＋精简 Windhawk。
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-5FD4DF.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Windows%2011%2025H2-26200-0E2B37.svg)
@@ -15,12 +15,14 @@
 - **顶栏**（Zebar，1920×42）：**最左侧游戏模式按钮**、自绘光环品牌、工作区（GlazeWM 未启用时隐藏）、右侧系统托盘 / 音量 / 时钟。无最大化且顶部无遮挡时常显；鼠标到最顶可唤出；被窗口占用时让位。
 - **小 Dock**（Zebar，436×104，`742,976`）：常驻自动隐藏；鼠标到屏幕最底出现，移出后 450ms 隐藏；大栏显示或游戏模式时强制隐藏。
 - **大 Windows 栏**（原生任务栏，经 Windhawk Taskbar Styler `DockLike` 重绘，`0,1032,1920×48`）：
-  - **开始菜单打开** 或 **有最大化窗口** 时显示；其余时间隐形（layered alpha=0）。
-  - 最大化的窗口占 `0..1032`，大栏正好占 `1032..1080` 填满底部 — **不修改任何窗口尺寸/位置**。
+  - **开始菜单打开** 时显示；其余时间隐形（layered alpha=0，alpha 0↔255 切换）。
+  - 最大化窗口原生铺满 `-8,-8,1936x1096`（0..1080）**不缩窗口、底部无空白**；若 workarea 1080 被 AppBar 拒绝，则自动回退“最大化时显示大栏”填 `1032..1080`。
+  - **不修改任何窗口尺寸/位置**。
 - **游戏模式**（顶栏最左按钮 / `Ctrl+Alt+G`）：一键暂停全部自动操作，恢复原生 Windows 任务栏与普通窗口管理。
+- **游戏 HUD（v0.23）**：游戏模式右上角叠加层，显示 **刷新率 / 计算帧率（Presented FPS）/ 实际输出帧率（Displayed FPS）**；`Win+G` 切换遮罩；点击穿透、不抢焦点。
 - **声音事件总线**（`daemon/soundd.py` + `sounds/`）、Windhawk 任务栏/时钟设置、完整安装/回滚文档。
 
-> **v0.21 兼容性优先**：Windhawk 只保留 **Taskbar Styler、Taskbar Clock、Remove Shortcut Arrows**。
+> **v0.21+ 兼容性优先**：Windhawk 只保留 **Taskbar Styler、Taskbar Clock、Remove Shortcut Arrows**，以及 **Disable Windows Shortcuts（仅禁用 Win+G 游戏栏，Win 键/开始菜单保持原生）**。
 > 标题栏颜色 / 标题栏按钮 / 文件资源管理器 / 开始菜单 / 通知中心的重绘已禁用并恢复原生 ——
 > 详见 [兼容性与已知限制](#兼容性与已知限制)。
 
@@ -32,17 +34,28 @@
 | --- | --- |
 | **点顶栏最左「游戏模式」** | 进入游戏模式：隐藏顶栏/小 Dock，显示原生任务栏，停止窗口/大栏/壁纸等自动操作。顶栏也会隐藏，所以退出用热键或桌面快捷方式。 |
 | **`Ctrl+Alt+G`**（或 `Ctrl+Alt+Shift+G`） | 切换游戏模式（进/出都行）。 |
+| **`Win+G`** | 切换 HUD 遮罩（`docs\hud.off`）；**已解绑 Xbox Game Bar**；Win 单独按仍打开原生开始菜单。 |
+| **桌面 `HoshinoOS FPS 采集（管理员）.lnk`** | 双击并同意 UAC → 隐藏启动 FPS 采集（PresentMon）。只需在重启后/首次使用前运行一次；不运行则 HUD 仍显示刷新率，FPS 为 `--`。 |
 | **桌面 `HoshinoOS 游戏模式开关.lnk`** | 切换游戏模式（顶栏不可用时的备用；点一次切换）。 |
-| **按 Win** | 原生开始菜单 + 大栏（最大化时大栏本来就在）。关闭开始菜单后，若无最大化窗口大栏隐藏，小 Dock 回到自动隐藏。 |
-| **最大化窗口** | 大栏显示并占底部 48px；窗口为真正 `WS_MAXIMIZE`（`-8,-8,1936x1048`），还原按钮正常；还原后大栏隐藏（若无开始菜单）。 |
+| **按 Win** | 原生开始菜单 + 大栏（大栏只在开始菜单时出现）。关闭开始菜单后，大栏隐藏，小 Dock 回到自动隐藏。 |
+| **最大化窗口** | 真 `WS_MAXIMIZE` 原生铺满 `0..1080`（`-8,-8,1936x1096`），还原按钮正常；大栏保持隐藏（仅开始菜单时出现）；还原后回到原尺寸。 |
 | **鼠标触底** | 小 Dock 出现；移到 y<966 后 450ms 隐藏（在 Dock 顶 976 上方 10px 内保持）。最大化时不会唤出小 Dock（大栏常显）。 |
 | **鼠标到屏幕最上** | 顶栏临时出现；无最大化/无顶部遮挡时顶栏常显。 |
 
-### 游戏模式（v0.21）
+### 游戏 HUD 与 Win+G（v0.23）
+- 右上角 **Zebar `hud` widget**（300×104，`1606,14`，topmost、点击穿透、不抢焦点）：`刷新率`（DWM `rateRefresh`，本机 75Hz）、`计算帧率`（PresentMon `MsBetweenPresents` → Presented FPS）、`实际输出帧率`（`MsBetweenDisplayChange` → Displayed FPS）；右上角显示目标进程名。
+- 仅游戏模式显示；默认开。Win+G 切换遮罩（`docs\hud.off`）。
+- **FPS 数据采集**：`daemon/hud_collector.py` 需以 **UAC 提权（RunAs）** 运行——Windows 对计划任务/CreateProcessAsUser token 拒绝 ETW（PresentMon `access denied`），只有真正的提权交互进程可启 PresentMon。所以用桌面快捷方式 `HoshinoOS FPS 采集（管理员）`（VBS → `ShellExecute runas` → 隐藏启动 collector，不弹控制台）；collector 只在游戏模式内启 PresentMon，写入 `docs/hud_metrics.json`；`soundd /hud` 读它 + 选择前景应用（否则取最活跃非系统进程）+ 刷新率。
+  - 不启动 collector：HUD 只显示刷新率，右上角提示「FPS 采集未启动（管理员快捷方式）」，其余功能不受影响。
+  - 采集目标：前景窗口进程优先；没有呈现数据时取近期呈现最多的非系统进程；无目标时输出帧率回退为 dwm 显示率。
+- Windhawk `disable-windows-shortcuts`：`DisableWinKey=0`、`DisableCtrlEsc=0`、`DisableWinG=1` → Win/开始菜单原生，Win+G 由 autohide 的 **WH_KEYBOARD_LL 低级键盘钩子**接管（同时 Ctrl+Alt+G 游戏模式热键也由该钩子处理；单独按 Win 仍正常打开开始菜单、不误触）。
+- HUD 相关文件：`zebar/hoshinoos/hud.html` + `zpack.json` 的 `hud` widget；`daemon/hud_collector.py`；`tools/start-hud-elevated.vbs/.ps1`；`tools/presentmon/PresentMon.exe`（MIT，附 LICENSE/THIRD_PARTY）；失败尝试过的 SYSTEM 计划任务已移除。
+
+### 游戏模式（v0.21+）
 - 入口：**顶栏最左按钮** / 桌面快捷方式 / `Ctrl+Alt+G`。
 - 开启后：
   - 隐藏顶栏与小 Dock；**恢复原生 Windows 任务栏**（未重绘的、可正常点击的）
-  - **停止所有窗口/工作区/大栏自动操作**（autohide 不再枚举窗口、不再改任务栏层/位置）
+  - **停止所有窗口/工作区/大栏自动操作**（autohide 不再枚举窗口、不再改任务栏层/位置）；**workarea 保持 1080，进入/退出都不改**（v0.23 修正）
   - 不切桌面/虚拟桌面；**壁纸轮换跳过**；Watchdog 不补启 Zebar；UI 音效静默
   - 原生游戏全屏由 Windows 自己处理（独占全屏自动盖住任务栏）
 - 退出：`Ctrl+Alt+G`、桌面快捷方式，或 `tools\game-mode.ps1 -Action off`。
@@ -52,15 +65,15 @@
 
 ---
 
-## 核心特性（v0.21）
+## 核心特性（v0.23）
 
-### 1. 零窗口强改（解决“窗口被拉回 / 触底向上长高”）
-v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`ExtendWindowsToBottom`、workarea 1080 轮询 —— 会强制改窗口位置/高度，导致：
+### 1. 零窗口强改 + 真 1080 最大化（解决“窗口被拉回 / 触底向上长高”与底部空白）
+v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`ExtendWindowsToBottom` 等 —— 会强制改窗口位置/高度，导致：
 拖窗到底被拉回、下边触底窗口向上长高、最大化弹回、WebView/Web 应用异常。
-**v0.21 全部移除**：
+**v0.21/v0.22 全部移除窗口强改**：
 - 不调用 `ExtendWindowsToBottom` / `FillMaximizedWindows` / `FitMaximizedWindows`；不对普通窗口 `SetWindowPos`。
-- **workarea 保持 Windows 原生 `0,0,1920,1032`**（仅启动/进入游戏模式时归一化一次，不循环重试）。
-- 真最大化 = 系统原生 `-8,-8,1936x1048`（铺满 0..1032）；大栏在最大化时显示并占 `1032..1080` → 底部无空白、无细缝、无窗口强改。
+- **workarea 设为 `0,0,1920,1080`**（若被 AppBar 重置则每 2s 节流重设；失败时回退显示大栏填底）；真最大化由系统原生布局 `-8,-8,1936x1096` → 真正铺满整屏 1080、无空白条、无细缝。
+- 大栏只在开始菜单打开时显示（不再在最大化时常显）；极端情况（workarea 1080 被拒 + 最大化）自动显示大栏兜底 `1032..1080`。
 - 窗口可以正常拖到屏幕底部，不再被拉回或长高。
 
 ### 2. 游戏模式（最大稳定性）
@@ -101,9 +114,11 @@ v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`Exte
 ---
 
 ## 实测记录（2026-12-22 03:15–03:18）
-- `startup.log` 03:15:17→03:15:27：explorer ready → Windhawk ready → apply verified attempts=1 → Zebar → soundd → autohide v0.21 pid=20544；任务结果 0。
-- autohide v0.21：workarea 1080 → **1032** 归一成功；`max=True → big=True`（大栏可见，待重启后视觉验证）；**无 extended/fill-screen/workarea top= 日志**。
-- 最大化 DSH：`331,96,1296x705 → -8,-8,1936x1048`，保持稳定；还原**精确回到 331,96,1296x705**（不再弹回/长高/改尺寸）。
+- `startup.log` 03:15:17→03:15:27：explorer ready → Windhawk ready → apply verified attempts=1 → Zebar → soundd → autohide v0.21 pid=20544；任务结果 0（v0.22 重新加载后 pid=15940）。
+- **v0.22（03:47，当前会话实测）**：启动 `workarea startup -> 1080 ok=True`；DSH 最大化 **`-8,-8,1936x1096`（底到 1088，铺满 1080）**，截图底部无空白条；还原 `540,302,1296x705` → 再最大化仍 `1936x1096` 稳定。
+- 开始菜单：`start=True big=True` → Esc 后 `big=False`；workarea 保持 1080。
+- 游戏模式：ON → workarea 1032、DSH `1936x1048`、原生任务栏；OFF → workarea 1080、DSH `1936x1096`、大栏隐藏。
+- autohide v0.21/v0.22：**无 extended/fill-screen 日志**；workarea 仅设置（无窗口改写）。
 - 游戏模式：顶栏按钮真实点击 → `game-mode.on` → `GAME MODE ON`；`Ctrl+Alt+G` → `GAME MODE OFF`；HTTP `/game/toggle` / `/game/status` 正常；桌面快捷方式参数正确。
 - Watchdog：改为 wscript 静默 + 独立 TimeTrigger；手动运行 03:17:44 result=0；`NextRunTime` 正常排程；`consoleWindows` 查询为空。
 - **待重启验证**：本会话任务栏 XAML 在前一轮 `ShowWindow` 切换后已坏（v0.20 遗留），v0.21 的大栏 alpha 显示、最大化填底、游戏模式原生任务栏需重启后确认。
@@ -113,7 +128,7 @@ v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`Exte
 ## 兼容性与已知限制
 
 1. **任务栏 XAML 只在“全新登录/重启后的首次渲染”可靠**：`ShowWindow` 隐藏/显示任务栏或重启 Explorer 可能让任务栏空白（窗口可见、不绘制）。v0.21 不再对任务栏调用 `ShowWindow`，仅 alpha 切换；若仍遇到空白 → 重启 Windows，不要反复重启 Explorer。
-2. **大栏在最大化时也显示**（v0.21 新增，用于填满原生 1032 之外的 48px）；若你更喜欢最大化时只有窗口、无大栏，可改 `$wantBig = ($startOpen -or $max) -and (-not $game)` 去掉 `-or $max`，但底部 48px 会露出桌面（Windows 原生 workarea 行为）。
+2. **最大化与底部空白（v0.22）**：正常用 workarea `0..1080`，真最大化 `1936x1096` 铺满整屏；大栏只在开始菜单时出现。若某次 AppBar 拒绝 workarea 1080，代码自动回退为“最大化时显示大栏”填 `1032..1080`（不会空白）。`workarea` 被重置时的重试日志见 `docs\autohide.log`（`workarea -> 1080 ok=...`）；若反复失败可重启 Windows。
 3. **Windhawk 精简**：Start/通知/Explorer/标题栏/标题栏按钮恢复原生；大栏的 DockLike 样式来自 Taskbar Styler，仍保留。想恢复某模组可 `windhawk-cli mod enable <id>`，但可能重新引入 Web 应用/Explorer 兼容问题（尤其 `auto-custom-titlebar-colors` 与 `caption-buttons-customizer`）。
 4. **1920×1080 与用户路径写死**：`C:\Users\tatsukini\Desktop\HoshinoOS`、`tools/run-hidden.vbs`、Zebar/Windhawk/Python 路径、`topbar-autohide.ps1` 的 1920/1080/1032/976/742/436/top 42；换机器/分辨率/用户名请按 [docs/SETUP.md](docs/SETUP.md) 修改。
 5. **没有运行 GlazeWM**（3.10.1 曾反复 0xC0000409）；窗口管理是原生 Windows；Zebar 仍工作。GlazeWM 的 `~/.glzr/glazewm/config.yaml` 仍保留，但 `startup_commands: []`。
@@ -189,6 +204,12 @@ Tatsukini-System-HoshinoOS-Theme/
 
 ---
 
+### v0.23 备注（HUD / FPS）
+- HUD 的 FPS 需要桌面 `HoshinoOS FPS 采集（管理员）` 一次 UAC 提权；不运行则只显示刷新率。
+- `Win+G` 已解绑 Game Bar（Windhawk `disable-windows-shortcuts` 仅 DisableWinG），由低级键盘钩子接管；Win 键原生。
+- 游戏模式不改 workarea（始终 1080）；最大化窗口 `1936x1096`，大栏只在开始菜单时显示。
+- `tools/presentmon/` 为 Intel PresentMon 2.6.1（MIT）；许可证/第三方声明随附；`tools/presentmon` 仅用于 HUD 采集，不随开机启动。
+
 ## 版本记录
 
 - **v0.1–v0.5**：Zebar 顶栏 / 悬浮 Dock / 声音总线 / Flow / 顶栏自动隐藏基础。
@@ -198,13 +219,23 @@ Tatsukini-System-HoshinoOS-Theme/
 - **v0.18**：Watchdog、Shell 任务失败重启、`startup.log`、就绪等待、Windhawk apply 重试、日志轮转。
 - **v0.19**：点最大化弹回/细缝 → 恢复真最大化；Dock 保持区阈值 920→966；autohide 进程匹配 `-File.*`。
 - **v0.20**：任务栏显示由“去 layered + ShowWindow”改为 alpha 0↔255（避免 XAML 空白；实测仍需重启验证）。
-- **v0.21（当前）**：
+- **v0.21**：
   - **移除全部窗口/工作区强改**：不再 `ExtendWindowsToBottom` / `FillMaximizedWindows` / workarea 1080 轮询；workarea 固定 1032；最大化时大栏填满底部 48px；窗口拖到底不再回弹/长高。
   - **游戏模式**：顶栏最左按钮 + `Ctrl+Alt+G` + 桌面快捷方式；进入后原生任务栏、无覆盖层、无窗口/壁纸自动化、不切桌面。
   - **静默自启动**：三个任务改 `wscript + run-hidden.vbs`；Watchdog 独立 2 分钟 TimeTrigger（修 Set-ScheduledTask 后 repetition 停排）；消除定期脚本窗口。
   - **稳定性**：Safe-Log（IO 异常不再杀 autohide）、状态日志去 cursor、1MB 轮转、heartbeat；修 22:08 PowerShell 崩溃根因。
   - **兼容性**：禁用 5 个高风险 Windhawk 模组（全局标题栏/DWM 按钮/Explorer/Start/通知），只留 Taskbar Styler + Clock + Remove arrows；配合零窗口强改修复 NEON SCOPE / MIXLINE 等 Web 应用。
   - 实测见上；任务栏 XAML 恢复与大栏视觉需重启后复核。
+- **v0.22（当前）**：
+  - 修正 v0.21 的“最大化只剩 1032 高 + 大栏填底”带来的全屏空白/视野损失：workarea 恢复 1080（每 2s 节流重试），真最大化 `1936x1096` 铺满整屏；大栏只在开始菜单时显示；workarea 1080 失败时自动回退大栏填底。
+  - 仍保持**零窗口强改**（无 Extend/Fill/Fit/SetWindowPos 普通窗口）；已实测当前会话 DSH 最大化立即铺满 1080、无空白条；还原/再最大化、开始菜单、游戏模式（1032↔1080）全部通过。
+- **v0.23（当前）**：
+  - **游戏 HUD**：右上角 Zebar `hud` widget（300×104，点击穿透）：刷新率（DWM）/ 计算帧率（Presented FPS）/ 实际输出帧率（Displayed FPS）/ 目标进程。`soundd /hud` + `daemon/hud_collector.py`（PresentMon 2.6.1 采集，游戏模式内运行、退出即停）；`Win+G` 切换遮罩。
+  - **Win+G 解绑 Xbox Game Bar**：Windhawk `disable-windows-shortcuts` 设置 `DisableWinKey=0 / DisableCtrlEsc=0 / DisableWinG=1`；autohide 低级键盘钩子接管 Win+G（HUD 遮罩）与 Ctrl+Alt+G（游戏模式）；Win 单独按原生开开始菜单。
+  - **游戏模式不再改 workarea**：进/出均保持 1080（修正 v0.21 的 1032 切换）；workarea 1080 与真最大化 `1936x1096` 全程保持；游戏模式仅隐藏顶栏/小 Dock、显示原生任务栏、停自动化、显示 HUD。
+  - FPS 采集需 **UAC 提权交互进程**（PresentMon 对计划任务/CreateProcessAsUser token 报 ETW access denied）；提供桌面快捷方式 `HoshinoOS FPS 采集（管理员）`（VBS→runas→隐藏 collector）；失败的 SYSTEM 计划任务已移除。不启动则 HUD 仍显示刷新率，FPS 为 `--`。
+  - 实测：`/hud` 返回 `refresh=75.0, computed/output/target/collector=true`（真实数据随前景应用变化，如 cloudmusic 78.1/2.7、msedgewebview2 2.0/1.6）；Win+G 遮罩隐藏/显示；Ctrl+Alt+G 退出/进入游戏模式；桌面快捷方式 UAC 启动 collector 成功；游戏模式进出 workarea 保持 1080。
+  - 仍待重启：任务栏 XAML 恢复、大栏视觉（Win 键）、NEON SCOPE / MIXLINE 重试。已知限制：FPS 采集每次重启后需重新双击管理员快捷方式（UAC）。
 
 ---
 

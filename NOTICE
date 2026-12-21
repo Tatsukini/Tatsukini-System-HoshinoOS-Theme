@@ -29,3 +29,12 @@ sound set under `sounds/` were produced for this project.
 
 Trademarks and product names are used only for identification and do not imply
 endorsement by their owners.
+
+## PresentMon (v0.23, game HUD FPS collection)
+
+`tools/presentmon/PresentMon.exe` is Intel PresentMon 2.6.1 (x64), distributed under
+the MIT License. See `tools/presentmon/LICENSE.txt` and `tools/presentmon/THIRD_PARTY.txt`
+for the full license and third-party notices. PresentMon is started only on demand by the
+optional, user-launched `daemon/hud_collector.py` (desktop shortcut "HoshinoOS FPS 采集（管理员）"),
+only while game mode is active; it is not part of login autostart.
+PresentMon source: https://github.com/GameTechDev/PresentMon

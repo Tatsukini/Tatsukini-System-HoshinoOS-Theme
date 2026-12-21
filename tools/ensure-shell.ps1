@@ -97,6 +97,7 @@ if ($zebarExists -and (-not $gameMode)) {
         Start-Process -FilePath $zebar -ArgumentList @('start-widget-preset','--pack',$pack,'--widget-name','dock','--preset','default') -WindowStyle Hidden
         Start-Sleep -Seconds 2
         Start-Process -FilePath $zebar -ArgumentList @('start-widget-preset','--pack',$pack,'--widget-name','bar','--preset','default') -WindowStyle Hidden
+        Start-Process -FilePath $zebar -ArgumentList @('start-widget-preset','--pack',$pack,'--widget-name','hud','--preset','default') -WindowStyle Hidden
         $actions += 'zebar-started'
     } else {
         $bar = [HoshinoWatch]::FindWindow('Tauri Window', 'Zebar - hoshinoos / bar')
@@ -110,6 +111,12 @@ if ($zebarExists -and (-not $gameMode)) {
             Log 'dock window missing -> starting dock'
             Start-Process -FilePath $zebar -ArgumentList @('start-widget-preset','--pack',$pack,'--widget-name','dock','--preset','default') -WindowStyle Hidden
             $actions += 'dock-started'
+        }
+        $hud = [HoshinoWatch]::FindWindow('Tauri Window', 'Zebar - hoshinoos / hud')
+        if ($hud -eq [IntPtr]::Zero) {
+            Log 'hud window missing -> starting hud'
+            Start-Process -FilePath $zebar -ArgumentList @('start-widget-preset','--pack',$pack,'--widget-name','hud','--preset','default') -WindowStyle Hidden
+            $actions += 'hud-started'
         }
     }
 }

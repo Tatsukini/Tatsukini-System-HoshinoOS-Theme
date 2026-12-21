@@ -299,3 +299,26 @@ Register-ScheduledTask -TaskName 'HoshinoOS Wallpaper' -Action $wa -Trigger @($t
 3. 顶栏按钮 / `Ctrl+Alt+G`：游戏模式原生任务栏可见；退出后恢复主题。
 4. NEON SCOPE / MIXLINE 重试；若仍异常，记录其日志/错误并检查 Windhawk 是否真的只剩 3 个 enabled 模组。
 5. 若任务栏空白：重启 Windows（不要反复重启 Explorer）；若仍空白 → 回滚到原生任务栏（禁用 Taskbar Styler）并反馈。
+
+## 13. v0.22 补充（优先于 §12 的 workarea/大栏描述）
+
+- 正常模式 **workarea = 0,0,1920,1080**（启动设置；被重置每 2s 重试；游戏模式 1032；退出回 1080）。
+- 真最大化窗口原生为 `-8,-8,1936x1096`（铺满 0..1080、无底部空白、无细缝）；不再有窗口强改（无 Extend/Fill/Fit/SetWindowPos 普通窗口）。
+- **大栏只在开始菜单打开时显示**；只有 `workarea != 1080` 且最大化的极端情况下，自动回退显示大栏填 `1032..1080`。
+- 游戏模式：进入时 workarea 1032 + 原生任务栏 + 零自动化；退出后恢复 1080。
+- 日志：`workarea startup -> 1080 ok=...`、`workarea -> 1080 ok=... now=...` 属正常；`extended/fill-screen` 不应出现。
+- 实测（03:47）：DSH 全屏/最大化 `1936x1096`、底部无空白；开始菜单 big 切换；游戏模式 1032↔1080 均正常。
+- 仍待重启：任务栏 XAML 恢复与大栏视觉、NEON SCOPE / MIXLINE。
+
+## 14. v0.23 游戏 HUD / Win+G / 游戏模式（补充 §13）
+
+- **游戏模式不改 workarea**：进出都 1080；仅隐藏顶栏/小 Dock、显示原生任务栏、停自动化、显示 HUD。
+- **HUD**：Zebar `hud` widget（右上 300×104）显示刷新率/计算帧率/实际输出帧率；`Win+G` 切换 `docs\hud.off` 遮罩（默认开、仅游戏模式显示）；`Ctrl+Alt+G` 切换游戏模式（两者由 autohide WH_KEYBOARD_LL 钩子处理；Win 单独按原生开开始菜单）。
+- **FPS 采集（需一次 UAC）**：
+  1. 重启后双击桌面 **`HoshinoOS FPS 采集（管理员）.lnk`**，同意 UAC（只弹一次；隐藏运行）。
+  2. 该快捷方式 → `tools\start-hud-elevated.vbs` → 隐藏 `start-hud-elevated.ps1` → `python daemon\hud_collector.py --direct`；仅在游戏模式内启 PresentMon（`tools\presentmon\PresentMon.exe`，MIT），写 `docs\hud_metrics.json`；退出游戏模式会停 PresentMon。
+  3. 不启动：HUD 仍显示刷新率（75Hz），FPS 显示 `--` 并提示“FPS 采集未启动（管理员快捷方式）”。
+  - 为什么需要 UAC：Windows 对计划任务/SYSTEM/CreateProcessAsUser token 都拒绝 PresentMon ETW（access denied）；实测只有 RunAs 提权交互进程可采集。失败的 `HoshinoOS HUD Collector` SYSTEM 任务已移除；当前任务只有 `HoshinoOS Shell`、`HoshinoOS Watchdog`、`HoshinoOS Wallpaper`。
+  - 诊断日志：`docs\hud_collector.log`、`docs\hud_presentmon.err`、`docs\hud_elev_launch.log`、`daemon\soundd.log`；`GET http://127.0.0.1:57822/hud` 看 JSON。
+- **Win+G 解绑**：Windhawk `disable-windows-shortcuts` 启用，`DisableWinKey=0`、`DisableCtrlEsc=0`、`DisableWinG=1`；`apply-taskbar-style.ps1` 每次启动写入。Windhawk enabled（4）：windows-11-taskbar-styler、taskbar-clock-customization、remove-shortcut-arrows、disable-windows-shortcuts。其余 5 个仍禁用。
+- 实测：快捷方式启动 collector → `/hud` 真实数据；Win+G 遮罩；Ctrl+Alt+G 进出游戏模式；退出停 PresentMon/HUD 隐藏/workarea 1080。

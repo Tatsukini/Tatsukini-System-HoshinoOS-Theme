@@ -103,7 +103,8 @@ if (Test-Path -LiteralPath $zebar) {
     Start-ZebarWidget 'dock'
     Start-Sleep -Seconds 2
     Start-ZebarWidget 'bar'
-    Start-Log 'zebar widgets launched (warmup, dock, bar)'
+    Start-ZebarWidget 'hud'
+    Start-Log 'zebar widgets launched (warmup, dock, bar, hud)'
 }
 
 # 3) start the local sound event bus (HoshinoOS Sound Bus) if not already listening.

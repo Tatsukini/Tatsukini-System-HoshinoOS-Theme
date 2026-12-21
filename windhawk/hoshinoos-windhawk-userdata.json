@@ -107,8 +107,8 @@
         "SpecialShortcuts.DisableWinP": "off",
         "SpecialShortcuts.DisableWinU": "off",
         "SpecialShortcuts.DisableWinSlash": "off",
-        "StandardShortcuts.DisableWinKey": 1,
-        "StandardShortcuts.DisableCtrlEsc": 1,
+        "StandardShortcuts.DisableWinKey": 0,
+        "StandardShortcuts.DisableCtrlEsc": 0,
         "StandardShortcuts.DisableAltShift": 0,
         "StandardShortcuts.DisableWinSpace": 0,
         "StandardShortcuts.DisableOfficeHotkeys": 0,
@@ -127,7 +127,7 @@
         "StandardShortcuts.DisableWinE": 0,
         "StandardShortcuts.DisableWinF": 0,
         "StandardShortcuts.DisableWinF1": 0,
-        "StandardShortcuts.DisableWinG": 0,
+        "StandardShortcuts.DisableWinG": 1,
         "StandardShortcuts.DisableWinH": 0,
         "StandardShortcuts.DisableWinI": 0,
         "StandardShortcuts.DisableWinJ": 0,
@@ -179,9 +179,6 @@
         "StandardShortcuts.DisableWinAltT": 0,
         "StandardShortcuts.DisableWinAltM": 0,
         "StandardShortcuts.DisableWinCtrlQ": 0
-      },
-      "config": {
-        "disabled": true
       }
     },
     {

@@ -232,3 +232,29 @@ $wantBig   = $startOpen -and -not $game
 - 保留：`windows-11-taskbar-styler`、`taskbar-clock-customization`、`remove-shortcut-arrows`。
 - 理由：WebView2/Flutter/Electron/Web 应用（NEON SCOPE、MIXLINE 等）与 Explorer 稳定性优先；Start/通知/Explorer/标题栏恢复原生。
 - 需重启验证：NEON SCOPE、MIXLINE 与任务栏 XAML 恢复。
+
+## 14. v0.22：真 1080 最大化（workarea 1080）+ 大栏仅开始菜单 + 兜底
+
+- **背景**：v0.21 为避免 workarea 相关风险把 workarea 固定在 1032，并让大栏在“最大化 或 开始菜单”时显示以填 1032..1080。实测当任务栏 XAML 未恢复（或希望全屏窗口真正铺满）时，底部出现 48px 空白，且最大化窗口只有 1032 高。
+- **正常模式 workarea = `0,0,1920,1080`**：
+  - 启动时 `$waStart != 1080` → `SetWorkArea(0,1080)`，日志 `workarea startup -> 1080 ok=...`。
+  - 主循环：`WorkArea() != 1080` 且距上次尝试 >2s → `SetWorkArea(0,1080)`；实际值变化才写 `workarea -> 1080 ok=... now=...`（无窗口改写）。
+  - 真 `WS_MAXIMIZE` 由系统布局 `-8,-8,1936x1096`（0..1080）；**不 SW_RESTORE、不 SetWindowPos、不 Extend**。
+  - 大栏 `$wantBig = ($startOpen -or ($max -and ($waNow -ne '0,0,1920,1080'))) -and (-not $game)`：平时只在开始菜单显示；只有 workarea 仍非 1080 且有最大化窗口时，才回退显示大栏填 `1032..1080`（保证无空白）。
+  - 游戏模式分支：workarea 归一到 1032（若 ≠1032），原生任务栏；退出后正常循环把 workarea 设回 1080。
+- **实测 03:47**：autohide 15940 启动 `workarea startup -> 1080 ok=True`；DSH max `-8,-8,1936x1096`（底 1088）稳定；截图 `_v022_max_bottom.png` 无空白；还原 `540,302,1296x705` → 再 max `1936x1096`；开始菜单 `big=True` → Esc `big=False`；游戏模式 ON `1032 / 1936x1048` → OFF `1080 / 1936x1096`。
+- **仍未重启验证**：任务栏 XAML 恢复、大栏视觉（alpha 方案）、NEON SCOPE / MIXLINE。
+
+## 15. v0.23：游戏 HUD + Win+G 遮罩 + 游戏模式不改 workarea
+
+- **游戏模式不再改 workarea**：移除 game mode 分支里的 1032 切换；启动/主循环始终瞄准 `0,0,1920,1080`；进入游戏模式只 `ShowWinbar(true)` 原生任务栏、隐藏 bar/dock、显示 HUD、停自动化。实测 Ctrl+Alt+G 进出后 workarea 都 1080、DSH 保持 `1936x1096`；退出时 `max=False bar=True workarea=1080`。
+- **HUD widget**：`zebar/hoshinoos/hud.html`（300×104）；`zpack.json` `widgets` 加 `hud`（top_most/transparent/top_right 300×104）；`shell-start`/`ensure-shell` 启停/补启 hud；`ShowHud`（C#）：`WS_EX_TRANSPARENT|WS_EX_NOACTIVATE`，`SetWindowPos(HWND_TOPMOST,1606,14,300,104)`，ShowWindowAsync(4/0)；普通模式确保隐藏（`$hudShown`）；游戏模式按 `$hudOn = -not exists docs\hud.off` 显示/隐藏。
+- **键盘钩子**：`SetWindowsHookEx(WH_KEYBOARD_LL, ..., GetModuleHandle(null), 0)`，回调里：
+  - 跟踪 Win down/up（吞 Win-up 以阻止开始菜单；同时复位 `_winDown`）；Ctrl/Alt down/up 跟踪 + GetAsyncKeyState（0x11/0xA2/0xA3、0x12/0xA4/0xA5）。
+  - G down：若 `_winDown` → `_hudToggleReq=true`、吞 G、设 `_swallowWinUp=true`；否则若 Ctrl+Alt → `_gameToggleReq=true`、吞 G、`_gameChord=true`。G up：若 `_swallowWinUp||_gameChord` 吞并复位 `_gameChord`（`_swallowWinUp` 由 Win-up 清）。
+  - `PollHotkeys()`：`PeekMessage(0..0)` 泵消息（hook 需要）；`ConsumeGameToggle()`/`ConsumeHudToggle()` → bitmask；hook 失败才回退 `RegisterHotKey`。
+  - 曾踩坑：用 `GetAsyncKeyState(VK_LWIN)` 因 Win-up 被吞而残留 → 之后 Ctrl+Alt+G 被误当 Win+G；改回 `_winDown` 跟踪后正常。
+- **Win+G 解绑**：`apply-taskbar-style.ps1` 设置 `disable-windows-shortcuts`：`DisableWinKey=0`, `DisableCtrlEsc=0`, `DisableWinG=1` 并 enable（不再 disable）；Windhawk enabled = taskbar-styler, clock, remove-shortcut-arrows, disable-windows-shortcuts（仅 Win+G）。Win 单独按仍原生 Start（实测 `start=True`）。
+- **FPS**：`hud_collector.py` 解析 PresentMon CSV（MsBetweenPresents→Presented FPS；MsBetweenDisplayChange→Displayed FPS；2.5s 窗口、每 0.4s 写 `hud_metrics.json`）。`soundd /hud`：读 metrics；前景 PID 优先；否则最活跃非系统 app；DWM 刷新率；dwm 输出回退；JSON 字段 refresh/computed/output/target/gameMode/collector/age_s/err。`soundd` 的自己的 PresentMon collector 已停用（不再启动线程）；`/game/*` 仍由 soundd 写 flag；`play_event` 游戏模式静音。
+- **权限踩坑记录（Windows 11 25H2）**：PresentMon ETW 启动仅 RunAs/UAC 提权交互进程成功；Task Scheduler（即使 Highest、elevated 启动、admin=True）、SYSTEM（session 0：failed to create hotkey window；session 1 via CreateProcessAsUser：仍 access denied）、WTSQueryUserToken+linked elevated token via CreateProcessAsUser 全部失败；系统 Performance Log Users 组成员添加也失败（net 1317 / Add-LocalGroupMember not found）。最终：桌面快捷方式 `HoshinoOS FPS 采集（管理员）` → `start-hud-elevated.vbs`（ShellExecute runas）→ 隐藏 ps1 → `python hud_collector.py --direct`（cmd /c PresentMon > CSV；文件 tail 自动 UTF-16/UTF-8）；collector 启动失败/退出→err 写入 metrics；不启动 collector 时 HUD 只显示刷新率并提示。SYSTEM `HoshinoOS HUD Collector` 任务已 Unregister。
+- **测试**：UAC 快捷方式启动 collector；PresentMon 进程 cmd→PresentMon；`/hud` computed 78.1/output 2.7 cloudmusic、2.0/1.6 msedgewebview2；Win+G 与 Ctrl+Alt+G 独立；退出游戏模式 PresentMon 停止、HUD 隐藏、workarea 1080；再进恢复。

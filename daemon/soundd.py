@@ -18,11 +18,15 @@ Local-only HTTP event bus for the HoshinoOS UI sounds.
 from __future__ import annotations
 
 import argparse
+import collections
 import ctypes
+import csv
 import json
 import logging
 import os
 import signal
+import struct
+import subprocess
 import sys
 import threading
 import time
@@ -37,6 +41,17 @@ EVENTS_FILE = os.path.join(SOUNDS_DIR, "events.json")
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "soundd.log")
 PID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "soundd.pid")
 GAME_FLAG = os.path.join(ROOT, "docs", "game-mode.on")
+PRESENTMON = os.path.join(ROOT, "tools", "presentmon", "PresentMon.exe")
+HUD_METRICS = os.path.join(ROOT, "docs", "hud_metrics.json")
+HUD_LOCK = threading.Lock()
+HUD_ROWS = {}  # pid -> {"app": str, "s": deque[(monotonic, msBetweenPresents, msBetweenDisplayChange)]}
+HUD_UPDATED = 0.0
+HUD_ERR = ""
+HUD_SYSTEM = {
+    "dwm.exe", "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe",
+    "shellexperiencehost.exe", "textinputhost.exe", "lockapp.exe",
+    "applicationframehost.exe", "zebar.exe", "systemsettings.exe",
+}
 
 DEFAULT_PORT = 57822
 DEFAULT_VOLUME = 60
@@ -250,6 +265,248 @@ def play_event(event_id: str, force: bool = False) -> dict:
     return {"ok": True, "played": True, "event": event_id, "backend": backend, "gain": round(gain, 3), "duration_s": meta.get("duration_s")}
 
 
+# ----- v0.23 HUD: PresentMon -> displayed / presented FPS ----------------------
+
+def _hud_refresh_hz():
+    """Primary display refresh rate via DWM rateRefresh (UNSIGNED_RATIO @ offset 4)."""
+    try:
+        buf = ctypes.create_string_buffer(292)
+        struct.pack_into("<I", buf, 0, 292)
+        hr = ctypes.windll.dwmapi.DwmGetCompositionTimingInfo(None, buf)
+        if hr == 0:
+            num, den = struct.unpack_from("<II", buf, 4)
+            if den:
+                return round(num / den, 1)
+    except Exception:
+        pass
+    return None
+
+
+def _hud_foreground_pid():
+    try:
+        h = ctypes.windll.user32.GetForegroundWindow()
+        pid = wintypes.DWORD(0)
+        ctypes.windll.user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        return int(pid.value)
+    except Exception:
+        return 0
+
+
+def _hud_prune_locked(now):
+    for pid in list(HUD_ROWS.keys()):
+        dq = HUD_ROWS[pid]["s"]
+        while dq and now - dq[0][0] > 2.5:
+            dq.popleft()
+        if not dq:
+            del HUD_ROWS[pid]
+
+
+def hud_collector(stop: threading.Event):
+    """Runs PresentMon only while game mode is ON; collects Presented/Displayed frame intervals."""
+    global HUD_UPDATED, HUD_ERR
+    try:
+        is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        is_admin = None
+    err_path = os.path.join(os.path.dirname(LOG_FILE), "hud_presentmon.err")
+    log.info("HUD collector ready (PresentMon=%s admin=%s)", PRESENTMON, is_admin)
+    proc = None
+    while not stop.is_set():
+        if not os.path.exists(GAME_FLAG):
+            if proc is not None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                proc = None
+            with HUD_LOCK:
+                if HUD_ROWS:
+                    HUD_ROWS.clear()
+                HUD_UPDATED = 0.0
+                HUD_ERR = ""
+            stop.wait(0.5)
+            continue
+        if not os.path.exists(PRESENTMON):
+            with HUD_LOCK:
+                HUD_ERR = "presentmon_missing"
+            stop.wait(2.0)
+            continue
+        if proc is None or proc.poll() is not None:
+            if proc is not None:
+                with HUD_LOCK:
+                    HUD_ERR = "presentmon_exit_%s" % (proc.returncode,)
+                log.warning("PresentMon exited code=%s", proc.returncode)
+            started_at = time.monotonic()
+            errf = None
+            try:
+                errf = open(err_path, "w", encoding="utf-8", errors="replace")
+                proc = subprocess.Popen(
+                    [PRESENTMON, "--output_stdout", "--no_console_stats",
+                     "--stop_existing_session", "--session_name", "HoshinoOS-HUD"],
+                    stdout=subprocess.PIPE, stderr=errf,
+                    creationflags=0x08000000,  # CREATE_NO_WINDOW
+                    text=True, encoding="utf-8", errors="replace", bufsize=1,
+                )
+                log.info("PresentMon started pid=%s", proc.pid)
+            except Exception as exc:
+                with HUD_LOCK:
+                    HUD_ERR = "start_failed: %s" % (exc,)
+                log.warning("PresentMon start failed: %s", exc)
+                stop.wait(3.0)
+                continue
+        header = None
+        try:
+            for raw in proc.stdout:
+                if stop.is_set() or not os.path.exists(GAME_FLAG):
+                    break
+                line = raw.strip()
+                if not line:
+                    continue
+                if line.startswith("Application,"):
+                    try:
+                        header = next(csv.reader([line]))
+                    except Exception:
+                        header = None
+                    continue
+                if not header:
+                    continue
+                try:
+                    vals = next(csv.reader([line]))
+                except Exception:
+                    continue
+                if len(vals) != len(header):
+                    continue
+                row = dict(zip(header, vals))
+                try:
+                    pid = int(row.get("ProcessID") or 0)
+                    app = (row.get("Application") or "?").strip()
+                    mp = float(row.get("MsBetweenPresents") or "nan")
+                    md = float(row.get("MsBetweenDisplayChange") or "nan")
+                except Exception:
+                    continue
+                if pid <= 0:
+                    continue
+                now = time.monotonic()
+                with HUD_LOCK:
+                    rec = HUD_ROWS.get(pid)
+                    if rec is None or rec["app"] != app:
+                        rec = {"app": app, "s": collections.deque(maxlen=400)}
+                        HUD_ROWS[pid] = rec
+                    rec["s"].append((now, mp, md))
+                    HUD_UPDATED = now
+                    if len(HUD_ROWS) > 48:
+                        _hud_prune_locked(now)
+        except Exception as exc:
+            log.warning("PresentMon read error: %s", exc)
+        finally:
+            if proc is not None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=1)
+                except Exception:
+                    pass
+                rc = proc.returncode
+                if errf is not None:
+                    try:
+                        errf.flush()
+                    except Exception:
+                        pass
+                    try:
+                        err_txt = open(err_path, "r", encoding="utf-8", errors="replace").read().strip()
+                    except Exception:
+                        err_txt = ""
+                    try:
+                        errf.close()
+                    except Exception:
+                        pass
+                    errf = None
+                    if err_txt:
+                        with HUD_LOCK:
+                            HUD_ERR = ("rc=%s: %s" % (rc, err_txt.replace("\n", " ")[:220]))
+                        log.warning("PresentMon rc=%s stderr=%s", rc, err_txt.replace("\n", " ")[:300])
+                short = (time.monotonic() - started_at) < 2.0
+                proc = None
+                stop.wait(3.0 if short else 0.5)
+            else:
+                stop.wait(0.5)
+    if proc is not None:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
+
+def _hud_stats(samples):
+    mp = [m for (_, m, _) in samples if m and m > 0.2]
+    md = [d for (_, _, d) in samples if d and d > 0.2]
+    pres = (1000.0 / (sum(mp) / len(mp))) if len(mp) >= 2 else None
+    disp = (1000.0 / (sum(md) / len(md))) if len(md) >= 2 else None
+    return pres, disp
+
+
+def hud_snapshot():
+    """Read SYSTEM collector metrics + pick foreground app + add display refresh (user session)."""
+    refresh = _hud_refresh_hz()
+    fg = _hud_foreground_pid()
+    data = {}
+    try:
+        with open(HUD_METRICS, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    try:
+        age = max(0.0, time.time() - float(data.get("ts") or 0))
+    except Exception:
+        age = 999.0
+    fresh = age < 3.0
+    gm = os.path.exists(GAME_FLAG)
+    apps = data.get("apps") or [] if fresh else []
+    target = None
+    if gm and apps:
+        by = {}
+        for a in apps:
+            try:
+                if a.get("computed") is not None:
+                    by[int(a["pid"])] = a
+            except Exception:
+                continue
+        if fg in by:
+            target = by[fg]
+        elif by:
+            target = max(by.values(), key=lambda x: (x.get("n", 0), x.get("computed") or 0))
+    out = None
+    if target is not None and target.get("output") is not None:
+        out = target["output"]
+    elif fresh and data.get("dwm_output") is not None:
+        out = data["dwm_output"]
+    err = None
+    if gm and fresh and not apps:
+        err = data.get("err")
+    elif gm and not fresh:
+        err = "collector_offline"
+    return {
+        "ok": True,
+        "gameMode": gm,
+        "refresh": refresh,
+        "computed": target.get("computed") if target is not None else None,
+        "output": out,
+        "target": target.get("app") if target is not None else None,
+        "age_s": round(age, 1) if data.get("ts") else None,
+        "collector": fresh,
+        "err": err or None,
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "HoshinoSoundd/0.1"
 
@@ -281,7 +538,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             qs = parse_qs(u.query)
-            if u.path == "/game/status":
+            if u.path == "/hud":
+                self._json(200, hud_snapshot())
+            elif u.path == "/game/status":
                 self._json(200, {"ok": True, "on": os.path.exists(GAME_FLAG)})
             elif u.path in ("/game/toggle", "/game/on"):
                 if u.path == "/game/toggle":
@@ -327,7 +586,7 @@ class Handler(BaseHTTPRequestHandler):
                 log.info("volume=%s", vol)
                 self._json(200, {"ok": True, "volume": vol, "gain": round(STATE.gain(), 4)})
             elif u.path in ("/", "/health"):
-                self._json(200, {"ok": True, "service": "HoshinoOS Sound Bus", "hint": "GET /play?event=ui.click, /status, /mute, /volume?value=60"})
+                self._json(200, {"ok": True, "service": "HoshinoOS Sound Bus", "hint": "GET /play?event=ui.click, /status, /mute, /volume?value=60, /game/status, /game/toggle, /hud"})
             else:
                 self._json(404, {"ok": False, "error": "not_found"})
         except BrokenPipeError:
