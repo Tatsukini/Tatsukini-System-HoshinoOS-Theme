@@ -15,9 +15,11 @@ $safeTemp = 'C:\Users\tatsukini\AppData\Local\Temp'
 if (-not (Test-Path -LiteralPath $safeTemp)) { New-Item -ItemType Directory -Force -Path $safeTemp | Out-Null }
 $env:TEMP = $safeTemp
 $env:TMP = $safeTemp
+$runner = Join-Path $root 'tools\run-hidden.vbs'
+$gameMode = Test-Path -LiteralPath (Join-Path $docs 'game-mode.on')
 
 function Log([string]$m) {
-    Add-Content -LiteralPath $logFile -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8
+    try { Add-Content -LiteralPath $logFile -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 -ErrorAction Stop } catch {}
 }
 try {
     if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 1048576)) {
@@ -39,6 +41,16 @@ using System.Runtime.InteropServices;
 public static class HoshinoWatch {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    public static void ShowNativeTaskbar() {
+        IntPtr h = FindWindow("Shell_TrayWnd", "");
+        if (h == IntPtr.Zero) return;
+        int ex = GetWindowLong(h, -20);
+        SetWindowLong(h, -20, (ex | 0x80000) & ~0x20);
+        SetLayeredWindowAttributes(h, 0, 255, 2);
+    }
 }
 "@ -ErrorAction Stop
 } catch { Log ("add-type failed: " + $_.Exception.Message); exit 1 }
@@ -56,7 +68,11 @@ $ahCount = @($ahProcs).Count
 $ahAlive = $ahPidAlive -or ($ahCount -gt 0)
 if (-not $ahAlive) {
     Log 'autohide missing -> starting'
-    Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $ahPath + '"')) -WindowStyle Hidden
+    if (Test-Path -LiteralPath $runner) {
+        Start-Process wscript.exe -ArgumentList @('//B','//Nologo',$runner,$ahPath) -WindowStyle Hidden
+    } else {
+        Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $ahPath + '"')) -WindowStyle Hidden
+    }
     Start-Sleep -Milliseconds 900
     $actions += 'autohide-started'
     try { $ahPid = [int](Get-Content -LiteralPath (Join-Path $docs 'autohide.pid') -Raw -ErrorAction SilentlyContinue) } catch {}
@@ -67,9 +83,12 @@ if (-not $ahAlive) {
     Log ("warning: {0} autohide processes running" -f $ahCount)
 }
 
-# --- Zebar widgets ---
+# In game mode keep native taskbar visible even if autohide had just crashed/restarted.
+if ($gameMode) { try { [HoshinoWatch]::ShowNativeTaskbar() } catch {} }
+
+# --- Zebar widgets (skipped in game mode: overlays stay hidden, native shell only) ---
 $zebarExists = Test-Path -LiteralPath $zebar
-if ($zebarExists) {
+if ($zebarExists -and (-not $gameMode)) {
     $zp = Get-Process zebar -ErrorAction SilentlyContinue
     if (-not $zp) {
         Log 'zebar missing -> starting warmup/dock/bar'
@@ -109,5 +128,5 @@ try {
 
 $barV = [HoshinoWatch]::FindWindow('Tauri Window', 'Zebar - hoshinoos / bar')
 $dockV = [HoshinoWatch]::FindWindow('Tauri Window', 'Zebar - hoshinoos / dock')
-Log ("check: autohide={0} pid={1} pidAlive={2} cmdCount={3} zebarProc={4} barWin={5} dockWin={6} actions={7}" -f $ahAlive, $ahPid, $ahPidAlive, $ahCount, [bool](Get-Process zebar -ErrorAction SilentlyContinue), ($barV -ne [IntPtr]::Zero), ($dockV -ne [IntPtr]::Zero), (($actions -join ',') -replace '^$','none'))
+Log ("check: gameMode={0} autohide={1} pid={2} pidAlive={3} cmdCount={4} zebarProc={5} barWin={6} dockWin={7} actions={8}" -f $gameMode, $ahAlive, $ahPid, $ahPidAlive, $ahCount, [bool](Get-Process zebar -ErrorAction SilentlyContinue), ($barV -ne [IntPtr]::Zero), ($dockV -ne [IntPtr]::Zero), (($actions -join ',') -replace '^$','none'))
 exit 0

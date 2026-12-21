@@ -3,6 +3,9 @@ $ErrorActionPreference='Stop'
 $gallery='C:\Users\tatsukini\Pictures\Hoshino\Gallery'
 $state=Join-Path $gallery '.rotation'
 $log=Join-Path 'C:\Users\tatsukini\Desktop\HoshinoOS\docs' 'wallpaper.log'
+# v0.21: never rotate/switch the wallpaper while game mode is on (no desktop switches in games).
+$gameFlag=Join-Path 'C:\Users\tatsukini\Desktop\HoshinoOS\docs' 'game-mode.on'
+if(Test-Path -LiteralPath $gameFlag){ exit 0 }
 $exts='*.jpg','*.jpeg','*.png','*.webp'
 $files=@(); foreach($e in $exts){ $files += Get-ChildItem -LiteralPath $gallery -Filter $e -File -ErrorAction SilentlyContinue }
 $files=@($files | Where-Object { $_.Name -match '^(Hoshino_Wallhaven_|MidAutumn_frame)' } | Sort-Object Name)

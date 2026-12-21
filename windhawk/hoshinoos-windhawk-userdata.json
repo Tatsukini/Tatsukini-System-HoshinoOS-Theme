@@ -49,6 +49,9 @@
         "darkMode.inactiveColour.g": 32,
         "darkMode.inactiveColour.b": 32,
         "excludeMozilla": 1
+      },
+      "config": {
+        "disabled": true
       }
     },
     {
@@ -87,6 +90,9 @@
         "explorerTabs.buttonsExtraMargin": 5,
         "explorerTabs.extraPx": 0,
         "debugLog": 0
+      },
+      "config": {
+        "disabled": true
       }
     },
     {
@@ -335,6 +341,9 @@
         "themeResourceVariables[0]": "",
         "explorerFrameContainerHeight": 0,
         "xamlDiagnosticsHandling": "alert"
+      },
+      "config": {
+        "disabled": true
       }
     },
     {
@@ -347,6 +356,9 @@
         "controlStyles[0].target": "",
         "controlStyles[0].styles[0]": "",
         "themeResourceVariables[0]": ""
+      },
+      "config": {
+        "disabled": true
       }
     },
     {
@@ -363,6 +375,9 @@
         "webContentStyles[0].target": "",
         "webContentStyles[0].styles[0]": "",
         "webContentCustomJs": ""
+      },
+      "config": {
+        "disabled": true
       }
     },
     {

@@ -59,6 +59,21 @@
   .center .dotline.right { background: linear-gradient(90deg, rgba(126,218,228,.35), transparent); }
   .center .sep { color: rgba(143,178,186,.45); letter-spacing: 0; }
   .brand { display: flex; align-items: center; gap: 8px; padding-right: 2px; }
+  /* v0.21: game-mode toggle at the far left of the top bar */
+  .game-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 9px 0 8px; margin-right: 1px;
+    border-radius: 9px;
+    border: 1px solid rgba(126,218,228,.28);
+    background: linear-gradient(180deg, rgba(95,212,223,.14), rgba(95,212,223,.05));
+    color: #CFEFF2; font: inherit; font-size: 9px; font-weight: 650;
+    letter-spacing: .08em; cursor: pointer; white-space: nowrap;
+    transition: all .16s ease;
+  }
+  .game-btn svg { width: 14px; height: 14px; stroke: var(--cyan); fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+  .game-btn:hover { background: rgba(95,212,223,.24); border-color: rgba(95,212,223,.62); color: #F4FFFF; }
+  .game-btn.on { color: #0B2026; background: linear-gradient(180deg, #FFD37A, #FF9EB5); border-color: #FFD37A; box-shadow: 0 0 14px rgba(255,158,181,.38); }
+  .game-btn.on svg { stroke: #0B2026; }
   .brand .star {
     color: var(--pink);
     font-size: 15px; line-height: 1;
@@ -124,6 +139,11 @@
 <body>
   <div class="bar">
     <div class="left">
+      <button type="button" class="game-btn" id="gameBtn" title="游戏模式：暂停全部自动操作，恢复原生任务栏（Ctrl+Alt+G 切换）">
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="3.2"/><path d="M7 10.6v3.6M5.2 12.4h3.6"/><circle cx="16" cy="11.6" r=".9" fill="currentColor" stroke="none"/><circle cx="18.2" cy="13.7" r=".9" fill="currentColor" stroke="none"/></svg>
+        <span id="gameLabel">游戏模式</span>
+      </button>
+      <div class="vsep"></div>
       <div class="brand">
       <img class="halo" src="./assets/hoshino_halo.png" alt="" draggable="false" />
         <span class="name">HoshinoOS</span>
@@ -165,6 +185,32 @@ let wsSig = '__init__';
 let traySig = '__init__';
 const wsEl = $('workspaces');
 const setCenter = (t) => { const el = document.querySelector('.center'); if (el) el.textContent = t; };
+
+// ---- v0.21 game mode (flag file managed by soundd /game/toggle; autohide reacts) ----
+const gameBtn = $('gameBtn');
+const gameLabel = $('gameLabel');
+function setGameUI(on) {
+  if (!gameBtn) return;
+  gameBtn.classList.toggle('on', !!on);
+  if (gameLabel) gameLabel.textContent = on ? '游戏模式 ON' : '游戏模式';
+}
+async function refreshGameMode() {
+  try {
+    const r = await fetch('http://127.0.0.1:57822/game/status', { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); setGameUI(j.on); }
+  } catch (_) {}
+}
+if (gameBtn) {
+  gameBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try {
+      const r = await fetch('http://127.0.0.1:57822/game/toggle', { method: 'GET', cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); setGameUI(j.on); tick('ui.click'); }
+    } catch (_) {}
+  });
+}
+refreshGameMode();
+setInterval(refreshGameMode, 2500);
 
 async function tick(event) {
   try { await fetch('http://127.0.0.1:57822/play?event=' + encodeURIComponent(event), { method: 'GET', cache: 'no-store' }); } catch (_) {}

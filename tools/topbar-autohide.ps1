@@ -25,6 +25,12 @@ $pidFile = Join-Path $docs 'autohide.pid'
 $logFile = Join-Path $docs 'autohide.log'
 $dwellMs = 450
 $pollMs = 80
+$gameModeFile = Join-Path $docs 'game-mode.on'
+
+# v0.21: logging must NEVER kill the helper. All log writes go through this safe wrapper.
+function Write-Log([string]$m) {
+    try { Add-Content -LiteralPath $logFile -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 -ErrorAction Stop } catch {}
+}
 
 if ($Stop) {
     New-Item -ItemType File -Force -Path $stopFile | Out-Null
@@ -123,6 +129,26 @@ public static class HoshinoAutoHide {
     }
 
     public static bool MenuOpen() { IntPtr h = FindWindow("#32768", null); return h != IntPtr.Zero && IsWindowVisible(h); }
+
+    // v0.21: global game-mode hotkey (Ctrl+Alt+G / Ctrl+Alt+Shift+G) handled in the loop.
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; }
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+    public const int HOTKEY_GAME = 0x484F;
+    public const int HOTKEY_GAME_ALT = 0x4850;
+    public static bool RegisterGameHotkey() {
+        bool a = RegisterHotKey(IntPtr.Zero, HOTKEY_GAME, 0x4003, 0x47);      // Ctrl+Alt+G
+        bool b = RegisterHotKey(IntPtr.Zero, HOTKEY_GAME_ALT, 0x4007, 0x47); // Ctrl+Alt+Shift+G
+        return a || b;
+    }
+    public static bool GameHotkeyPressed() {
+        MSG m; bool got = false;
+        while (PeekMessage(out m, IntPtr.Zero, 0x0312, 0x0312, 1)) {
+            int id = m.wParam.ToInt32();
+            if (id == HOTKEY_GAME || id == HOTKEY_GAME_ALT) got = true;
+        }
+        return got;
+    }
 
     public static int[] Cursor() { POINT p; if (!GetCursorPos(out p)) return new int[] { -1, -1 }; return new int[] { p.X, p.Y }; }
     public static bool CursorAtTop(int edge) { int[] p = Cursor(); return p[0] >= 0 && p[1] <= edge; }
@@ -243,18 +269,16 @@ public static class HoshinoAutoHide {
         IntPtr h = FindWindow("Shell_TrayWnd", "");
         if (h == IntPtr.Zero) return;
         if (show) {
-            // Remove layered/transparent so the already-rendered taskbar is visible again
-            // without a ShowWindow hide/show cycle (which blanks its XAML in this session).
+            // v0.20: keep WS_EX_LAYERED and never call ShowWindow here. Repeatedly removing
+            // WS_EX_LAYERED + ShowWindowAsync(5) eventually blanks the taskbar XAML in this
+            // session (big bar disappears while the window still reports visible). Instead,
+            // keep the already-rendered layered surface alive and just make it opaque and
+            // clickable: alpha 0 -> 255, clear WS_EX_TRANSPARENT.
             int ex = GetWindowLong(h, -20);
-            SetWindowLong(h, -20, ex & ~0x80020);
-            ShowWindowAsync(h, 5);
-            var a = new APPBARDATA();
-            a.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-            a.hWnd = h;
-            a.lParam = (IntPtr)2;
-            SHAppBarMessage(10, ref a);
+            SetWindowLong(h, -20, (ex | 0x80000) & ~0x20);
+            SetLayeredWindowAttributes(h, 0, 255, 2); // LWA_ALPHA, alpha 255
         } else {
-            // Hide by making the still-visible taskbar fully transparent and click-through.
+            // Hide by making the rendered taskbar fully transparent and click-through.
             int ex = GetWindowLong(h, -20);
             SetWindowLong(h, -20, ex | 0x80020); // WS_EX_LAYERED | WS_EX_TRANSPARENT
             SetLayeredWindowAttributes(h, 0, 0, 2); // LWA_ALPHA, alpha 0
@@ -310,7 +334,7 @@ public static class HoshinoAutoHide {
 }
 "@ -ErrorAction Stop
 } catch {
-    Add-Content -LiteralPath (Join-Path $docs '_typeerr.log') -Value ($_ | Out-String) -Encoding UTF8
+    try { Add-Content -LiteralPath (Join-Path $docs '_typeerr.log') -Value ($_ | Out-String) -Encoding UTF8 } catch {}
     throw
 }
 
@@ -323,23 +347,60 @@ $dockShown = $false
 $bigBarShown = $false
 $barLeaveSince = $null
 $dockLeaveSince = $null
-$lastWork = ''
-$lastWorkTry = [DateTime]::MinValue
-$lastFitBottom = -1
-$lastFitCount = -1
 $lastState = ''
 $logThrottle = [DateTime]::MinValue
+$inGameMode = $false
+$lastHeartbeat = [DateTime]::UtcNow
 
 try {
-    if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 4194304)) {
+    if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 1048576)) {
         Move-Item -LiteralPath $logFile -Destination ($logFile + '.old') -Force -ErrorAction SilentlyContinue
     }
 } catch {}
 
-Add-Content -LiteralPath $logFile -Value ("[{0}] autohide v0.11 start pid={1} workarea={2}" -f (Get-Date -Format 'HH:mm:ss'), $PID, [HoshinoAutoHide]::WorkArea()) -Encoding UTF8
+Write-Log ("autohide v0.21 start pid={0} workarea={1}" -f $PID, [HoshinoAutoHide]::WorkArea())
+$hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey()
+Write-Log ("game hotkey Ctrl+Alt+G registered={0}" -f $hotkeyOk)
+# Normalize to Windows' native work area (taskbar 48px) ONCE. Never force 1080, never move windows.
+$waStart = [HoshinoAutoHide]::WorkArea()
+if ($waStart -ne '0,0,1920,1032') {
+    try {
+        $ok = [HoshinoAutoHide]::SetWorkArea(0, 1032)
+        Write-Log ("workarea normalize -> 1032 ok={0} now={1}" -f $ok, [HoshinoAutoHide]::WorkArea())
+    } catch {}
+}
 
 while (-not (Test-Path -LiteralPath $stopFile)) {
     try {
+        # ---- game-mode hotkey: toggle flag file (also toggled by top-bar button via soundd) ----
+        if ($hotkeyOk -and [HoshinoAutoHide]::GameHotkeyPressed()) {
+            if (Test-Path -LiteralPath $gameModeFile) { Remove-Item -LiteralPath $gameModeFile -Force -ErrorAction SilentlyContinue }
+            else { Set-Content -LiteralPath $gameModeFile -Value 'on' -Encoding ASCII }
+        }
+        $gameMode = Test-Path -LiteralPath $gameModeFile
+        if ($gameMode) {
+            # v0.21 game mode: native shell only. No dock/bar, no big-bar rules, no window/workarea
+            # automation, no desktop switching. Native taskbar stays visible; poll flag/hotkey only.
+            if (-not $inGameMode) {
+                $inGameMode = $true
+                if (-not $hotkeyOk) { $hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey() }
+                try {
+                    if ([HoshinoAutoHide]::WorkArea() -ne '0,0,1920,1032') { [HoshinoAutoHide]::SetWorkArea(0, 1032) | Out-Null }
+                } catch {}
+                $lastState = ''
+                Write-Log ("GAME MODE ON; native taskbar, overlays off, no window automation, workarea={0}" -f [HoshinoAutoHide]::WorkArea())
+            }
+            if ($lastBigBar -ne $true) { [HoshinoAutoHide]::ShowWinbar($true); $lastBigBar = $true; $bigBarShown = $true }
+            if ($lastAppliedBar -ne $false) { [HoshinoAutoHide]::ShowBar($false); $lastAppliedBar = $false; $barShown = $false; $barLeaveSince = $null }
+            if ($lastAppliedDock -ne $false) { [HoshinoAutoHide]::ShowDock($false); $lastAppliedDock = $false; $dockShown = $false; $dockLeaveSince = $null }
+            Start-Sleep -Milliseconds 200
+            continue
+        }
+        if ($inGameMode) {
+            $inGameMode = $false
+            $lastState = ''
+            Write-Log 'GAME MODE OFF; resume normal rules'
+        }
         $max = [HoshinoAutoHide]::HasMaximizedWindow()
         $game = [HoshinoAutoHide]::GameForeground()
         $startOpen = [HoshinoAutoHide]::StartMenuVisible() -or [HoshinoAutoHide]::StartHostForeground()
@@ -356,7 +417,10 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         $inBottomArea = ($cy -ge 966 -and $cy -le 1080)
 
         $now = [DateTime]::UtcNow
-        $wantBig = $startOpen -and (-not $game)
+        # v0.21: big bar = Start menu open OR any maximized window. With native 1032 workarea the
+        # maximized window fills 0..1032 and the taskbar (1032..1080) fills the bottom strip with
+        # zero window resizing. No FillMaximizedWindows / ExtendWindowsToBottom.
+        $wantBig = ($startOpen -or $max) -and (-not $game)
 
         # ---- top bar ----
         $topBase = (-not $max) -and (-not $topBlocked)
@@ -376,7 +440,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             $wantDock = (($now - $dockLeaveSince).TotalMilliseconds -lt $dwellMs)
         } else { $wantDock = $false }
 
-        # ---- big Windows bar = Start menu open ----
+        # ---- big Windows bar = Start menu open OR a maximized window exists ----
         if ($wantBig -ne $lastBigBar) {
             [HoshinoAutoHide]::ShowWinbar($wantBig)
             $lastBigBar = $wantBig
@@ -384,7 +448,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             if ($wantBig) {
                 Start-Sleep -Milliseconds 150
                 if ([HoshinoAutoHide]::EnsureTaskbarVisible()) {
-                    Add-Content -LiteralPath $logFile -Value ("[{0}] taskbar was auto-hidden -> ABM_SETSTATE(ALWAYSONTOP)" -f (Get-Date -Format 'HH:mm:ss')) -Encoding UTF8
+                    Write-Log 'taskbar was auto-hidden -> ABM_SETSTATE(ALWAYSONTOP)'
                 }
             }
         }
@@ -405,44 +469,28 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             if (-not $wantBar) { $barLeaveSince = $null }
         }
 
-        # ---- workarea / maximize ----
-        # Keep the real work area at 0..1080 so genuine WS_MAXIMIZE windows natively fill the
-        # screen (rect -8,-8,1936x1096) with the normal hidden-border frame and a working
-        # Restore button. v0.17's SW_RESTORE conversion is gone (it made maximize bounce back
-        # to an ordinary window with visible frame gaps).
-        $waNow = [HoshinoAutoHide]::WorkArea()
-        if ($waNow -ne '0,0,1920,1080') {
-            if (([DateTime]::UtcNow - $lastWorkTry).TotalSeconds -gt 2) {
-                $lastWorkTry = [DateTime]::UtcNow
-                $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
-                $waAfter = [HoshinoAutoHide]::WorkArea()
-                if ($waAfter -ne $lastWork) {
-                    $lastWork = $waAfter
-                    Add-Content -LiteralPath $logFile -Value ("[{0}] workarea top=0 bottom=1080 ok={1} now={2}" -f (Get-Date -Format 'HH:mm:ss'), $ok, $waAfter) -Encoding UTF8
-                }
-            }
-        } else {
-            $lastWork = $waNow
-        }
-        $ext = [HoshinoAutoHide]::ExtendWindowsToBottom(1032, 1080)
-        if ($ext -gt 0) {
-            Add-Content -LiteralPath $logFile -Value ("[{0}] extended normal windows to 1080: {1}" -f (Get-Date -Format 'HH:mm:ss'), $ext) -Encoding UTF8
-        }
+        # v0.21: NO window or workarea manipulation here (no Fill/Fit/Extend/SetWorkArea loop).
+        # Native 1032 workarea + big bar shown when maximized = full bottom strip, no gaps, no fight.
 
-        $state = "max=$max game=$game start=$startOpen topBlocked=$topBlocked tb=$([HoshinoAutoHide]::TaskbarVisible()) cursor=$cx,$cy top=$topEdge bottom=$bottomEdge menu=$menu inBar=$inBarArea inBottom=$inBottomArea big=$bigBarShown bar=$barShown dock=$dockShown workarea=$([HoshinoAutoHide]::WorkArea())"
+        # State log WITHOUT cursor (only meaningful transitions -> tiny log, far less disk I/O).
+        $state = "max=$max game=$game start=$startOpen topBlocked=$topBlocked tb=$([HoshinoAutoHide]::TaskbarVisible()) big=$bigBarShown bar=$barShown dock=$dockShown workarea=$([HoshinoAutoHide]::WorkArea())"
         if ($state -ne $lastState) {
             $lastState = $state
-            Add-Content -LiteralPath $logFile -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $state) -Encoding UTF8
+            Write-Log $state
+        }
+        if (([DateTime]::UtcNow - $lastHeartbeat).TotalSeconds -gt 300) {
+            $lastHeartbeat = [DateTime]::UtcNow
+            Write-Log ("heartbeat: {0}" -f $state)
         }
     } catch {
         if (([DateTime]::UtcNow - $logThrottle).TotalSeconds -gt 2) {
             $logThrottle = [DateTime]::UtcNow
-            Add-Content -LiteralPath $logFile -Value ("[{0}] err: {1}" -f (Get-Date -Format 'HH:mm:ss'), $_.Exception.Message) -Encoding UTF8
+            Write-Log ("err: " + $_.Exception.Message)
         }
     }
     Start-Sleep -Milliseconds $pollMs
 }
 
-Add-Content -LiteralPath $logFile -Value ("[{0}] autohide stop; workarea={1}" -f (Get-Date -Format 'HH:mm:ss'), [HoshinoAutoHide]::WorkArea()) -Encoding UTF8
+Write-Log ("autohide stop; workarea={0}" -f [HoshinoAutoHide]::WorkArea())
 Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue

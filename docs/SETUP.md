@@ -1,5 +1,8 @@
 # 安装 / 还原 / 路径调整
 
+> **v0.21 重要变更见文末 §12**：Windhawk 只启用 3 个模组（其余 5 个禁用）；计划任务改为 wscript 静默；
+> 游戏模式（顶栏最左按钮 / Ctrl+Alt+G / 桌面快捷方式）；不再做窗口/工作区强改；Watchdog 需独立 2 分钟 TimeTrigger。
+
 > 这是**本机（Tatsukini）已调好的 HoshinoOS 主题的备份与复现步骤**。脚本按 1920×1080 与
 > `C:\Users\tatsukini\Desktop\HoshinoOS` 写死；换机器/分辨率/用户名请按“路径与分辨率”修改。
 > 需要管理员权限（Windhawk、计划任务、注册表、任务栏操作）。
@@ -221,3 +224,78 @@ $t = Get-ScheduledTask -TaskName 'HoshinoOS Shell'; $t.Settings.RestartCount = 3
 - 小 Dock：底部区阈值 **y≥966**（之前 920 会把 Dock 上方 56px 也当底部区，导致移出 Dock 仍不消失）；现在光标离开到 <966 后 450ms 隐藏。
 - watchdog/shell-start 的 autohide 进程匹配改为 `-match '-File.*topbar-autohide\.ps1'`；避免其它命令行提到脚本名时误判。
 - 已知问题（v0.17–v0.18）：`FillMaximizedWindows` 会导致最大化弹回+细缝；v0.19 已移除。旧体验在日志里表现为 `fill-screen normal windows: N`；v0.19 应不再出现。
+
+
+## 12. v0.21 安装/使用变更（优先按本节执行；与前面旧描述冲突时以本节为准）
+
+### 12.1 Windhawk：只启用 3 个模组
+启用（其余全部禁用）：
+```text
+windows-11-taskbar-styler        1.11.2   ← 大栏 DockLike + HoshinoOS 配色 + 光环开始按钮
+taskbar-clock-customization      1.8.1    ← HH:mm / MM.dd
+remove-shortcut-arrows           2.1.0
+```
+**禁用**（v0.21 起，避免 Web 应用/Explorer 兼容问题；保留在列表中可手动再开）：
+`auto-custom-titlebar-colors`、`caption-buttons-customizer`、`windows-11-file-explorer-styler`、`windows-11-notification-center-styler`、`windows-11-start-menu-styler`。
+- 原因：`auto-custom-titlebar-colors` include=`*` 注入所有进程；`caption-buttons-customizer` 注入 dwm/explorer；Explorer Styler 有 XAML diagnostics/崩溃风险。
+- 命令（管理员）：`windhawk-cli --json mod disable <id>` / `mod enable <id>`；`apply-taskbar-style.ps1` 只启用 Taskbar Styler + Clock、禁用 disable-windows-shortcuts，不会重新打开其他模组。
+- `windhawk/` 备份已在 v0.21 重新导出（3 enabled / 5 disabled）。
+
+### 12.2 计划任务：静默 wscript + 新触发器（管理员）
+三个任务用 `wscript.exe //B //Nologo "C:\Users\tatsukini\Desktop\HoshinoOS\tools\run-hidden.vbs" "<脚本>" [参数]`，且 `Hidden=True`；`run-hidden.vbs` 以隐藏方式启动 PowerShell（不闪控制台）。
+
+```powershell
+$root = 'C:\Users\tatsukini\Desktop\HoshinoOS'
+$runner = Join-Path $root 'tools\run-hidden.vbs'
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+
+# Shell
+$a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B //Nologo "' + $runner + '" "' + (Join-Path $root 'tools\start-shell.ps1') + '"')
+$tr = New-ScheduledTaskTrigger -AtLogOn; $tr.Delay = 'PT10S'
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden
+$s.RestartCount = 3; $s.RestartInterval = 'PT1M'
+Register-ScheduledTask -TaskName 'HoshinoOS Shell' -Action $a -Trigger $tr -Principal $principal -Settings $s -Force
+
+# Watchdog：AtLogOn +30s 和独立 Once TimeTrigger（每 2 分钟，持续 3650 天）
+$a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B //Nologo "' + $runner + '" "' + (Join-Path $root 'tools\ensure-shell.ps1') + '"')
+$tr1 = New-ScheduledTaskTrigger -AtLogOn; $tr1.Delay = 'PT30S'
+$tr2 = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -Hidden
+$s.RestartCount = 2; $s.RestartInterval = 'PT1M'
+Register-ScheduledTask -TaskName 'HoshinoOS Watchdog' -Action $a -Trigger @($tr1,$tr2) -Principal $principal -Settings $s -Force
+
+# Wallpaper：登录 +20s、每 15 分钟（Limited；可省）
+$wa = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B //Nologo "' + $runner + '" "' + (Join-Path $root 'tools\hoshino-wallpaper.ps1') + '" -Next')
+$tr = New-ScheduledTaskTrigger -AtLogOn; $tr.Delay = 'PT20S'
+$tr2 = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName 'HoshinoOS Wallpaper' -Action $wa -Trigger @($tr,$tr2) -Force
+```
+> 改完任务后 `Get-ScheduledTaskInfo -TaskName 'HoshinoOS Watchdog'` 的 `NextRunTime` 应非空（每 2 分钟）；若为空，说明 repetition 停了，请确认用了独立 Once TimeTrigger，而不是只靠 AtLogOn trigger 的 repetition。
+
+### 12.3 部署顶栏新按钮
+把仓库 `zebar\hoshinoos\*`（含更新后的 `bar.html`）复制到 `%USERPROFILE%\.glzr\zebar\hoshinoos\`；重启 Zebar/Shell 后顶栏最左出现 **游戏模式** 按钮。`soundd.py` 也需为最新（含 `/game/status|toggle|on`）。
+
+### 12.4 游戏模式
+- 进入：顶栏最左“游戏模式”按钮 / `Ctrl+Alt+G` / `Ctrl+Alt+Shift+G` / 桌面 `HoshinoOS 游戏模式开关.lnk`。
+- 效果：隐藏顶栏 & 小 Dock；原生任务栏可见（不重绘、可点击）；停止大栏/窗口/工作区自动化；不切虚拟桌面；壁纸轮换跳过；UI 音效静默；Watchdog 不补启 Zebar，仅保 autohide/hotkey/原生任务栏。
+- 退出：`Ctrl+Alt+G` / 桌面快捷方式 / `tools\game-mode.ps1 -Action off`。
+- 会话性：重启或重跑 `HoshinoOS Shell` 任务会清除 `docs\game-mode.on`（回到正常主题）。
+- 手动排查：`docs\game-mode.on` 存在=ON；`docs\autohide.log` 有 `GAME MODE ON/OFF`；`docs\game-mode.log` 记录脚本切换。
+
+### 12.5 窗口/工作区行为（v0.21）
+- workarea 固定 Windows 原生 `0,0,1920,1032`；不再改 1080、不再 `ExtendWindowsToBottom`/`Fill/Fit`、不 SetWindowPos 普通窗口。
+- 最大化：`-8,-8,1936x1048`；大栏显示并占 1032..1080（不缩窗口、无空白）。
+- 普通窗口可自由拖到屏幕底部；不会再被拉回或向上长高。
+- 日志应只有 `autohide v0.21`、归一化 `workarea normalize`、`GAME MODE`、状态变化与 heartbeat；**不再有 `extended normal windows` / `fill-screen` / `workarea top=`**。若仍看到 → 不是 v0.21 脚本。
+
+### 12.6 静默自检
+- `Get-ScheduledTask HoshinoOS Watchdog | fl *`：`Hidden=True`、触发器含 `MSFT_TaskLogonTrigger` + `MSFT_TaskTimeTrigger`。
+- `docs\watchdog.log`：每 2 分钟出现 `check: gameMode=False autohide=True ... actions=none`（游戏模式为 True）。
+- 游戏时不应再有 PowerShell 控制台闪现；如仍有，检查是否旧任务/旧进程或 `run-hidden.vbs` 未被使用。
+
+### 12.7 重启后必须复核
+1. 按 Win → 开始菜单 + 大栏出现（alpha 255 方案）；关闭后大栏消失。
+2. 最大化任意窗口 → 大栏在底部（填 48px）、窗口铺满到 1032、无空白；还原后大栏隐藏。
+3. 顶栏按钮 / `Ctrl+Alt+G`：游戏模式原生任务栏可见；退出后恢复主题。
+4. NEON SCOPE / MIXLINE 重试；若仍异常，记录其日志/错误并检查 Windhawk 是否真的只剩 3 个 enabled 模组。
+5. 若任务栏空白：重启 Windows（不要反复重启 Explorer）；若仍空白 → 回滚到原生任务栏（禁用 Taskbar Styler）并反馈。

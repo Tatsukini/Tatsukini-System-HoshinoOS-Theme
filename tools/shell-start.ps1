@@ -28,6 +28,11 @@ try {
     }
 } catch {}
 Start-Log ("shell-start begin pid={0} user={1} temp={2}" -f $PID, $env:USERNAME, $env:TEMP)
+# Game mode is a per-session override; a fresh shell start (logon / manual task) always resets it.
+if (Test-Path -LiteralPath (Join-Path $docs 'game-mode.on')) {
+    Remove-Item -LiteralPath (Join-Path $docs 'game-mode.on') -Force -ErrorAction SilentlyContinue
+    Start-Log 'game-mode reset on shell start'
+}
 
 # Wait for the shell/taskbar to exist (boot race). Up to 30s.
 try {
@@ -123,7 +128,12 @@ $autohide = Join-Path $root 'tools\topbar-autohide.ps1'
 $autohideRunning = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match '-File.*topbar-autohide\.ps1' -and $_.CommandLine -notlike '*-Stop*' }
 if (-not $autohideRunning) {
-    Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $autohide + '"')) -WindowStyle Hidden
+    $runner = Join-Path $root 'tools\run-hidden.vbs'
+    if (Test-Path -LiteralPath $runner) {
+        Start-Process wscript.exe -ArgumentList @('//B','//Nologo',$runner,$autohide) -WindowStyle Hidden
+    } else {
+        Start-Process powershell.exe -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',('"' + $autohide + '"')) -WindowStyle Hidden
+    }
     Start-Sleep -Milliseconds 900
 }
 $ahPid = Get-Content -LiteralPath (Join-Path $docs 'autohide.pid') -ErrorAction SilentlyContinue

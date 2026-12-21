@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## v0.21 — 2026-12-22 03:20（大降侵入：零窗口强改 + 游戏模式 + 静默守护 + 兼容性）
+
+### 问题根因（两天使用反馈）
+- **窗口拖到底被拉回 / 下边触底向上长高**：`ExtendWindowsToBottom(1032,1080)` 每 80ms 把底边在 1000..1079 的普通窗口高度强改成 1080；`workarea` 在 Explorer 重启后变 1080 又与 `Fill/Fit` 互相拉扯。日志 `extended normal windows to 1080: 1` 反复出现。
+- **定期脚本窗口**：`HoshinoOS Watchdog` 每 2 分钟、`HoshinoOS Wallpaper` 每 15 分钟用 `powershell.exe -WindowStyle Hidden`（仍闪控制台）；`Hidden=False`。
+- **长期稳定性**：autohide 状态日志含 cursor → 鼠标动一下写一行，日志 5MB+；22:08:14 / 22:08:48 PowerShell 因 `System.IO.IOException (WinIOError)` 崩溃（WER 可证），`catch` 里再 `Add-Content` 导致二次抛出/进程死亡；Watchdog 2 分钟后才拉回，22:19:42 Explorer 又因 COMCTL32 0xc0000005 崩溃重启。
+- **兼容性**：`auto-custom-titlebar-colors` include=`*` 注入所有进程；`caption-buttons-customizer` 注入 dwm/explorer（macOS 按钮/居中标题/Explorer tabs）；`windows-11-file-explorer-styler` OS26 Liquid Glass + `xamlDiagnosticsHandling=alert`；这些对 WebView2/Flutter/Electron 与 Explorer 高风险；加上窗口强改，NEON SCOPE 20:49 “Final autosave flush timed out / 未返回详情”、MIXLINE gRPC `Too many pings` 等异常。
+
+### 修复
+- **零窗口强改**：autohide 不再调用 `ExtendWindowsToBottom` / `FillMaximizedWindows` / `FitMaximizedWindows`；workarea 仅启动/进入游戏模式时归一化为 native `0,0,1920,1032` 一次，不再循环重试；不 SetWindowPos 普通窗口。真最大化 `-8,-8,1936x1048`；**大栏规则改为「开始菜单 或 有最大化窗口」** → 任务栏占 1032..1080 填满底部，无空白、无细缝、无窗口强改。
+- **游戏模式**：顶栏最左新增手柄按钮（`bar.html`，`fetch /game/toggle`）；`soundd.py` 新增 `/game/status`、`/game/toggle`、`/game/on`，游戏模式静默 `play_event`；`docs\game-mode.on` 为标志；autohide 进入极简分支（隐藏顶栏/小 Dock、`ShowWinbar(true)` 原生任务栏、workarea 1032、仅轮询热键/flag，200ms）；`Ctrl+Alt+G`（及 `Ctrl+Alt+Shift+G`）全局热键；`tools\game-mode.ps1` + 桌面 `HoshinoOS 游戏模式开关.lnk`；`hoshino-wallpaper.ps1` 游戏模式直接退出；Watchdog 游戏模式不补启 Zebar、只保 autohide/hotkey 与原生任务栏；`shell-start` 登录重置 `game-mode.on`（按会话）。
+- **静默启动**：新增 `tools/run-hidden.vbs`（wscript GUI → PowerShell 隐藏，`sh.Run ..., 0, True`）；三个任务改 `wscript.exe //B //Nologo run-hidden.vbs <script>` 且 `Hidden=True`；`ensure-shell`/`shell-start` 启 autohide 也走 run-hidden。**Watchdog 增加独立 Once TimeTrigger（every 2min, P3650D）** —— 修复 `Set-ScheduledTask` 后 AtLogOn 触发器 repetition 停止排程的问题（原 03:14:38 后不再运行）。
+- **稳定性**：autohide 引入 `Write-Log`（try/catch 吞 IO 异常）；状态日志取消 cursor/menu/inBottom 高频字段（仅有意义切换 + 每 5 分钟 heartbeat）；`autohide.log` >1MB 转 `.old`；`ensure-shell` Log 保护；`_typeerr` 写保护；`catch` 仅 Safe-Log；仍保留 pidfile+进程匹配、启动就绪等待、Windhawk apply 重试与验证。
+- **任务栏显示**：`ShowWinbar(true)` 改为保留 `WS_EX_LAYERED`，清 `WS_EX_TRANSPARENT`，`SetLayeredWindowAttributes alpha=255`；不再去 layered/ShowWindow（v0.20 反复 ShowWindow 曾让任务栏 XAML 空白）；隐藏仍 alpha=0 + transparent。
+- **Windhawk 精简**：禁用 `auto-custom-titlebar-colors`、`caption-buttons-customizer`、`windows-11-file-explorer-styler`、`windows-11-notification-center-styler`、`windows-11-start-menu-styler`；只保留 `windows-11-taskbar-styler`、`taskbar-clock-customization`、`remove-shortcut-arrows`。
+- **实测（03:15–03:18）**：v0.21 启动 10s 成功；workarea 1032；无 extended/fill 日志；DSH `331,96,1296x705 ↔ -8,-8,1936x1048` 精确往返；按钮点击→`GAME MODE ON`、`Ctrl+Alt+G`→`GAME MODE OFF`；HTTP 端点 normal；Watchdog 手动/wscript 成功、NextRunTime 排程、consoleWindows 为空；桌面快捷方式参数正确。
+- **待验证**：任务栏 XAML 在旧会话已被 v0.20 弄坏，v0.21 大栏视觉（最大化填底）与游戏模式原生任务栏需重启后确认；NEON SCOPE / MIXLINE 需重启后重试。
+
+
 ## v0.19 — 2026-12-20 02:35（最大化弹回/细缝 + Dock 不隐藏）
 
 - **最大化 bug**：v0.17–v0.18 的 `FillMaximizedWindows` 用 `SW_RESTORE` 把 zoomed 窗口转成普通全屏窗口。结果：点标题栏最大化按钮 → OS 先真最大化 → autohide 立刻恢复为普通窗口（看起来“迅速弹回未全屏”），普通窗口的 DWM 边框/圆角在左/右/下留 1–2px 细缝，按钮也变回“最大化”；且 DSH 自己还会恢复到旧的普通窗口位置（曾出现 -452,42,1920x1080）。

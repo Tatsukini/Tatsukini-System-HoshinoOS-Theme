@@ -36,6 +36,7 @@ WAV_DIR = os.path.join(SOUNDS_DIR, "wav")
 EVENTS_FILE = os.path.join(SOUNDS_DIR, "events.json")
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "soundd.log")
 PID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "soundd.pid")
+GAME_FLAG = os.path.join(ROOT, "docs", "game-mode.on")
 
 DEFAULT_PORT = 57822
 DEFAULT_VOLUME = 60
@@ -208,6 +209,8 @@ def _audio_output(data, sr: int, path: str, gain: float) -> str:
 
 def play_event(event_id: str, force: bool = False) -> dict:
     """Play one event. Returns a JSON-friendly result; never raises."""
+    if os.path.exists(GAME_FLAG) and not force:
+        return {"ok": True, "played": False, "reason": "game_mode", "event": event_id}
     with STATE.lock:
         meta = STATE.events.get(event_id)
         if not meta:
@@ -278,7 +281,25 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             qs = parse_qs(u.query)
-            if u.path == "/play":
+            if u.path == "/game/status":
+                self._json(200, {"ok": True, "on": os.path.exists(GAME_FLAG)})
+            elif u.path in ("/game/toggle", "/game/on"):
+                if u.path == "/game/toggle":
+                    new = not os.path.exists(GAME_FLAG)
+                else:
+                    new = (qs.get("on") or ["1"])[0] not in ("0", "false", "off")
+                if new:
+                    os.makedirs(os.path.dirname(GAME_FLAG), exist_ok=True)
+                    with open(GAME_FLAG, "w", encoding="ascii") as f:
+                        f.write("on\n")
+                else:
+                    try:
+                        os.remove(GAME_FLAG)
+                    except FileNotFoundError:
+                        pass
+                log.info("game mode -> %s (via HTTP)", new)
+                self._json(200, {"ok": True, "on": new})
+            elif u.path == "/play":
                 ev = (qs.get("event") or [""])[0]
                 force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
                 res = play_event(ev, force=force)

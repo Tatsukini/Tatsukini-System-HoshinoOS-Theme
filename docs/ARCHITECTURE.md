@@ -1,5 +1,9 @@
 # 架构与实现细节
 
+> **v0.21 重要变更见文末 §13**：窗口/工作区强改已全部移除；大栏在「开始菜单 或 最大化窗口」时显示；
+> 新增游戏模式（顶栏最左 + Ctrl+Alt+G + soundd /game/*）；Watchdog 静默 + 独立 2min TimeTrigger；
+> Windhawk 只保留 3 个模组。§5/§12 中关于 workarea 1080 / Extend / Fill 的描述已被 §13 取代。
+
 > 对应版本 **v0.17**（2026-12-20）。核心文件：`tools/topbar-autohide.ps1`、
 > `tools/shell-start.ps1`、`tools/apply-taskbar-style.ps1`、`zebar/hoshinoos/`、
 > `tools/taskbar-styler-settings.json`。
@@ -183,3 +187,48 @@ $wantBig   = $startOpen -and -not $game
 - **Dock 保持区**：`$inBottomArea = $cy -ge 966`（原 920）。旧阈值让光标在 Dock 顶 976 上方 56px 内（如 960/969）仍算“底部区”，看起来就是“移出 Dock 但不消失，直到点击别处”。新阈值：离开到 <966 后 450ms 隐藏（实测 cursor=990,960 → 下一状态 dock=False；窗口实际 `IsWindowVisible=False`）。
 - **autohide 实例识别**：`ensure-shell.ps1` 与 `shell-start.ps1` 用 `CommandLine -match '-File.*topbar-autohide\.ps1'`（不再 `-like '*topbar-autohide.ps1*'`）；否则其它提到脚本名的命令会被误算（曾致 watchdog `cmdCount=1` 误判不启动）。
 - **验证（02:21–02:22）**：autohide pid 16924；`workarea=0,0,1920,1080` 多次采样稳定；DSH 还原 `182,87,1535x656` → 最大化 `zoom=True -8,-8,1936x1096` 持续 3s；无 `fill-screen` 日志；Dock 在 y=960 后隐藏。
+
+
+## 13. v0.21 大降侵入（取代 §5 / §12 的窗口与工作区做法）
+
+### 13.1 移除窗口/工作区强改
+- **删除调用**：`ExtendWindowsToBottom(1032,1080)`、`FillMaximizedWindows`、`FitMaximizedWindows` 不再在任何路径调用（C# 定义暂留作历史参考，无调用）；不再对普通窗口 `SetWindowPos`；不再轮询 `SetWorkArea(0,1080)`。
+- **workarea**：只在 autohide 启动、进入游戏模式时若 `WorkArea() != 0,0,1920,1032` 则 `SetWorkArea(0,1032)` 一次；不再循环重试。Windows 原生任务栏 AppBar 自己保持 1032。
+- **大栏规则**：`$wantBig = ($startOpen -or $max) -and (-not $game)`；游戏模式另走极简分支（强制原生任务栏、无大栏规则）。最大化窗口为真 `WS_MAXIMIZE`，由系统布局 `-8,-8,1936x1048`（0..1032），任务栏显示时占 1032..1080 → 底部无空白，**不缩窗口**。
+- **Dock**：保持 `y≥966`；最大化时 `wantBig=true` → Dock 强制隐藏、触底不出。
+- **效果**：拖窗到底不被拉回；下边触底不再被 `Extend` 向上长高；最大化/还原精确往返（实测 DSH `331,96,1296x705 ↔ -8,-8,1936x1048`）；Web 应用不再被反复改窗口尺寸。
+
+### 13.2 游戏模式（autohide + soundd + bar.html + game-mode.ps1 + wallpaper）
+- 标志：`docs\game-mode.on`；入口：
+  - 顶栏最左 `#gameBtn` → `fetch http://127.0.0.1:57822/game/toggle`（soundd 写/删 flag，`/game/status` 查询；CORS 已支持）。
+  - `Ctrl+Alt+G` / `Ctrl+Alt+Shift+G`：autohide C# `RegisterHotKey`（0x4003/0x4007, 'G'），`PeekMessage` 在循环里取 WM_HOTKEY 并切换 flag。
+  - `tools\game-mode.ps1 -Action toggle|on|off`；桌面 `HoshinoOS 游戏模式开关.lnk`（wscript + run-hidden.vbs + game-mode.ps1 -Action toggle）。
+- **autohide 极简分支**（读到 flag 即进入，每 200ms 只轮询热键/flag）：
+  - `ShowBar(false)`、`ShowDock(false)`；`ShowWinbar(true)`（原生任务栏可见，alpha255）；workarea 归一到 1032 一次。
+  - 不检测 Start/max/top/cursor；不再写状态；不修改任何窗口或桌面；不启动/切换任何虚拟桌面。
+  - 退出：flag 移除后自动回到正常规则，写 `GAME MODE OFF; resume normal rules`。
+- `soundd.py`：新增 `GAME_FLAG=ROOT/docs/game-mode.on`；`/game/status`→`{ok,on}`；`/game/toggle` 翻转；`/game/on?on=1|0` 设定；`play_event` 在游戏模式直接返回 `{played:false, reason:game_mode}`。
+- `hoshino-wallpaper.ps1`：顶部若 `game-mode.on` 存在直接 `exit 0`（不切壁纸/桌面）。
+- `shell-start.ps1`：启动时移除 `game-mode.on`（按会话，重启/重跑 Shell 任务自动恢复主题）。
+- `ensure-shell.ps1`：游戏模式只保 autohide/hotkey 与 `ShowNativeTaskbar()`（HoshinoWatch C#：keep layered，alpha255，clear transparent），**跳过 Zebar 补启**；仍保 soundd（保证 /game 端点）。
+- 顶栏按钮在游戏模式中随顶栏隐藏（进入后隐藏），退出用热键/桌面快捷方式。`bar.html` 每 2.5s 轮询 `/game/status` 更新按钮 `.on` 高亮（正常模式可见）。
+
+### 13.3 静默计划任务与 Watchdog
+- 新文件 `tools\run-hidden.vbs`：`wscript.exe //B //Nologo run-hidden.vbs "<ps1>" [args...]` → `WScript.Shell.Run("powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ...", 0, True)`；GUI wscript 无控制台，PowerShell 隐藏。
+- 任务动作全部改为 `wscript.exe //B //Nologo "C:\...\tools\run-hidden.vbs" "C:\...\tools\<script>.ps1" [args]`；`Settings.Hidden=True`：
+  - `HoshinoOS Shell`：AtLogOn +10s；Highest；RestartCount=3/1min。
+  - `HoshinoOS Watchdog`：AtLogOn +30s **+ 独立 Once TimeTrigger（Start=2026-12-22 03:18:41, RepetitionInterval=PT2M, RepetitionDuration=P3650D）**；Highest；RestartCount=2/1min。修复 `Set-ScheduledTask` 后 AtLogOn trigger repetition 停排（曾 03:14:38 后不再运行）。
+  - `HoshinoOS Wallpaper`：AtLogOn +20s + TimeTrigger every 15min / P3650D；Limited。
+- `ensure-shell` / `shell-start` 启动 autohide 也优先用 `wscript run-hidden.vbs`。
+
+### 13.4 稳定性修复（autohide 日志引发崩溃）
+- 22:08:14 / 22:08:48 WER：`powershell.exe` `System.IO.IOException / System.IO.__Error.WinIOError`（崩溃）；对应 autohide 22:08:41→22:08:48 死、22:10:41 才被 Watchdog 拉回。此前日志含 `cursor=`，鼠标一动就写一行，2.4–5.3MB/几小时；轮转/写盘失败 → 异常；`catch` 里再次 `Add-Content` → 二次抛出杀死进程。
+- 修复：`Write-Log` 全程 try/catch；状态日志去掉 `cursor/menu/inBottom/inBar/top/bottom` 高频字段（改 `max game start topBlocked tb big bar dock workarea`）；仅状态变化写 + 每 300s heartbeat；`autohide.log` 1MB 轮转；`ensure-shell` 的 Log、`_typeerr` 写、autohide stop 写全部 Safe；catch 仅 Safe-Log。
+- `ShowWinbar(true)`（v0.20 起）：保留 layered、清 transparent、alpha 255；不再 `ShowWindowAsync(5)`、不去 layered（反复 ShowWindow 会导致任务栏 XAML 空白）。隐藏：alpha 0 + `WS_EX_TRANSPARENT`。若本会话已坏 → 只能重启 Windows/重新登录恢复。
+- 实测：无 extended/fill；Watchdog 03:18:41 自动运行成功、next 03:20:41；consoleWindows 查询为空；autohide 20544 存活。
+
+### 13.5 Windhawk 精简（兼容性）
+- 禁用：`auto-custom-titlebar-colors`（include `*` 全局注入；标题栏颜色）、`caption-buttons-customizer`（dwm/explorer；macOS 按钮/居中标题）、`windows-11-file-explorer-styler`（OS26 Liquid Glass、xamlDiagnostics alert）、`windows-11-notification-center-styler`、`windows-11-start-menu-styler`。
+- 保留：`windows-11-taskbar-styler`、`taskbar-clock-customization`、`remove-shortcut-arrows`。
+- 理由：WebView2/Flutter/Electron/Web 应用（NEON SCOPE、MIXLINE 等）与 Explorer 稳定性优先；Start/通知/Explorer/标题栏恢复原生。
+- 需重启验证：NEON SCOPE、MIXLINE 与任务栏 XAML 恢复。
