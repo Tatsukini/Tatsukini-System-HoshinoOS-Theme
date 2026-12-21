@@ -90,10 +90,12 @@ if (Test-Path -LiteralPath $applyStyle) {
     Start-Log 'apply-taskbar-style.ps1 missing'
 }
 
-# 1) show the native Windows bar (styled HoshinoOS via Windhawk). It is shown together with
-#    the regular dock when no window is maximized and auto-hides on maximize (autohide).
-& (Join-Path $root 'tools\taskbar-hide.ps1') -Action show
-Start-Log 'taskbar-hide show done'
+# 1) v0.25: do NOT call taskbar-hide.ps1 -Action show here. That script calls ShowWindow +
+#    ABM_SETSTATE(ABS_ALWAYSONTOP), which would turn off Windows taskbar auto-hide and bring
+#    back the 1032 work area. With auto-hide enabled (StuckRects3 Settings[8]=3) Windows itself
+#    keeps workarea 0..1080 and hides the taskbar; autohide only toggles its layered alpha
+#    (alpha 255 while Start menu is open, alpha 0 otherwise).
+Start-Log 'taskbar-hide skipped (taskbar auto-hide -> native workarea 1080)'
 
 # 2) launch Zebar widgets. Zebar 3.3.1 can leave the FIRST WebView blank on startup,
 #    so open a 1x1 transparent warmup widget first, then dock, then the top bar.

@@ -24,7 +24,7 @@ $stopFile = Join-Path $docs 'autohide.stop'
 $pidFile = Join-Path $docs 'autohide.pid'
 $logFile = Join-Path $docs 'autohide.log'
 $dwellMs = 450
-$pollMs = 80
+$pollMs = 120
 $gameModeFile = Join-Path $docs 'game-mode.on'
 $hudOffFile = Join-Path $docs 'hud.off'
 
@@ -211,7 +211,9 @@ public static class HoshinoAutoHide {
     // bit 1 = game-mode toggle hotkey, bit 2 = HUD mask toggle hotkey (Win+G)
     public static int PollHotkeys() {
         MSG m; int mask = 0;
-        while (PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) {
+        int n = 0;
+        while (n < 64 && PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) {
+            n++;
             int id = m.wParam.ToInt32();
             if (m.message == 0x0312) {
                 if (id == HOTKEY_GAME || id == HOTKEY_GAME_ALT) mask |= 1;
@@ -364,6 +366,12 @@ public static class HoshinoAutoHide {
             int ex = GetWindowLong(h, -20);
             SetWindowLong(h, -20, (ex | 0x80000) & ~0x20);
             SetLayeredWindowAttributes(h, 0, 255, 2); // LWA_ALPHA, alpha 255
+            // v0.25: with Windows taskbar auto-hide the hidden taskbar sits at y=1078 and does
+            // not rise for the Start menu by itself. Raising it with plain SetWindowPos is
+            // snapped back by Explorer; SWP_NOSENDCHANGING (0x0400) bypasses that and keeps
+            // the styled taskbar at 0,1032,1920x48 while the Start menu is open. Workarea
+            // remains 1080 (AppBar auto-hide state untouched).
+            SetWindowPos(h, (IntPtr)(-1), 0, 1032, GetSystemMetrics(0), 48, 0x0450); // TOPMOST|NOACTIVATE|SHOWWINDOW|NOSENDCHANGING
         } else {
             // Hide by making the rendered taskbar fully transparent and click-through.
             int ex = GetWindowLong(h, -20);
@@ -434,8 +442,6 @@ $dockShown = $false
 $bigBarShown = $false
 $barLeaveSince = $null
 $dockLeaveSince = $null
-$lastWork = ''
-$lastWorkTry = [DateTime]::MinValue
 $lastState = ''
 $logThrottle = [DateTime]::MinValue
 $inGameMode = $false
@@ -448,7 +454,7 @@ try {
     }
 } catch {}
 
-Write-Log ("autohide v0.23 start pid={0} workarea={1}" -f $PID, [HoshinoAutoHide]::WorkArea())
+Write-Log ("autohide v0.25 start pid={0} workarea={1}" -f $PID, [HoshinoAutoHide]::WorkArea())
 $hudHookOk = [HoshinoAutoHide]::InstallHudKeyHook()
 $hotkeyOk = $hudHookOk
 $hudHotkeyOk = $false
@@ -458,16 +464,10 @@ if (-not $hudHookOk) {
     $hudHotkeyOk = [HoshinoAutoHide]::RegisterHudHotkey()
 }
 Write-Log ("keyboard hook: Win+G=HUD mask, Ctrl+Alt+G=game mode | hook={0} fallbackGame={1} fallbackHud={2}" -f $hudHookOk, $hotkeyOk, $hudHotkeyOk)
-# v0.22/v0.23: workarea 0..1080 in BOTH normal and game mode (game mode must not change workarea).
-# Real maximized windows fill 1080 natively (no SW_RESTORE / SetWindowPos on apps). Fallback:
-# if 1080 cannot be set while a window is maximized, show the big bar to fill 1032..1080.
-$waStart = [HoshinoAutoHide]::WorkArea()
-if ($waStart -ne '0,0,1920,1080') {
-    try {
-        $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
-        Write-Log ("workarea startup -> 1080 ok={0} now={1}" -f $ok, [HoshinoAutoHide]::WorkArea())
-    } catch {}
-}
+# v0.25: NEVER call SetWorkArea. Instead Windows taskbar AUTO-HIDE is enabled (StuckRects3
+# Settings[8]=3) so the AppBar natively reserves workarea 0..1080. Taskbar auto-hides; autohide
+# only controls its layered alpha: 255 while Start is open, 0 otherwise. A true maximized window
+# is 1936x1096 (full 1080) and the big bar is NOT shown on maximize (only on Start).
 
 while (-not (Test-Path -LiteralPath $stopFile)) {
     try {
@@ -486,7 +486,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         $hudOn = -not (Test-Path -LiteralPath $hudOffFile)
         if ($gameMode) {
             # v0.21+ game mode: native shell only. No dock/bar, no big-bar rules, no window/workarea
-            # automation, no desktop switching. Workarea is NOT changed (stays 1080). HUD optional.
+            # automation, no desktop switching. Workarea is NOT changed (native 1032). HUD optional.
             if (-not $inGameMode) {
                 $inGameMode = $true
                 if (-not $hotkeyOk) { $hotkeyOk = [HoshinoAutoHide]::RegisterGameHotkey() }
@@ -527,26 +527,9 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         $inBottomArea = ($cy -ge 966 -and $cy -le 1080)
 
         $now = [DateTime]::UtcNow
-        # v0.22: keep workarea at 0..1080 (throttled retry 2s) so true WS_MAXIMIZE fills 1096
-        # natively; no window resizing at all. Fallback: if workarea is still 1032 while a window
-        # is maximized, show the big bar (taskbar 1032..1080) so there is no blank bottom strip.
-        $waNow = [HoshinoAutoHide]::WorkArea()
-        if ($waNow -ne '0,0,1920,1080') {
-            if (([DateTime]::UtcNow - $lastWorkTry).TotalSeconds -gt 2) {
-                $lastWorkTry = [DateTime]::UtcNow
-                $ok = [HoshinoAutoHide]::SetWorkArea(0, 1080)
-                $waAfter = [HoshinoAutoHide]::WorkArea()
-                if ($waAfter -ne $lastWork) {
-                    $lastWork = $waAfter
-                    Write-Log ("workarea -> 1080 ok={0} now={1}" -f $ok, $waAfter)
-                }
-                $waNow = $waAfter
-            }
-        } else {
-            $lastWork = $waNow
-        }
-        # Big bar = Start menu open; or fallback when max + workarea 1080 unavailable.
-        $wantBig = ($startOpen -or ($max -and ($waNow -ne '0,0,1920,1080'))) -and (-not $game)
+        # v0.25: NO workarea calls. Taskbar auto-hide gives native workarea 1080; maximized windows
+        # fill 1096, so the big bar is shown ONLY while the Start menu is open (never on maximize).
+        $wantBig = $startOpen -and (-not $game)
 
         # ---- top bar ----
         $topBase = (-not $max) -and (-not $topBlocked)
@@ -566,17 +549,13 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             $wantDock = (($now - $dockLeaveSince).TotalMilliseconds -lt $dwellMs)
         } else { $wantDock = $false }
 
-        # ---- big Windows bar = Start menu open (or fallback for max when workarea 1080 failed) ----
+        # ---- big Windows bar = Start menu open (auto-hide workarea 1080 -> max is full screen) ----
         if ($wantBig -ne $lastBigBar) {
             [HoshinoAutoHide]::ShowWinbar($wantBig)
             $lastBigBar = $wantBig
             $bigBarShown = $wantBig
-            if ($wantBig) {
-                Start-Sleep -Milliseconds 150
-                if ([HoshinoAutoHide]::EnsureTaskbarVisible()) {
-                    Write-Log 'taskbar was auto-hidden -> ABM_SETSTATE(ALWAYSONTOP)'
-                }
-            }
+            # Do NOT call EnsureTaskbarVisible()/ABM_SETSTATE(2) here: that would disable the
+            # taskbar auto-hide state and reset workarea to 1032.
         }
         # After an Explorer restart the taskbar comes back visible & un-layered; re-hide it
         # whenever the big bar is not supposed to be shown.
@@ -596,8 +575,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         }
         if ($hudShown -ne $false) { [HoshinoAutoHide]::ShowHud($false); $hudShown = $false }
 
-        # v0.21/v0.22: NO window manipulation here (no Fill/Fit/Extend/SetWindowPos).
-        # workarea is only nudged to 1080 (never any app window touched).
+        # v0.24: NO window manipulation and NO workarea calls here (workarea is left to the AppBar).
 
         # State log WITHOUT cursor (only meaningful transitions -> tiny log, far less disk I/O).
         $state = "max=$max game=$game start=$startOpen topBlocked=$topBlocked tb=$([HoshinoAutoHide]::TaskbarVisible()) big=$bigBarShown bar=$barShown dock=$dockShown hud=$hudShown workarea=$([HoshinoAutoHide]::WorkArea())"

@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## v0.25 — 2026-12-22 06:05（任务栏 auto-hide → workarea 原生 1080 稳定；Start 大栏用 SWP_NOSENDCHANGING 升起）
+
+- **目标回到 1080**：v0.24 的“原生 1032 + 最大化大栏填底”只是规避横跳，用户明确要 1080。v0.25 改用 Windows 原生**任务栏自动隐藏**：`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3` 的 `Settings[8]=3`；AppBar 自行将 workarea 设为 `0,0,1920,1080`，autohide **完全不调用 SetWorkArea**（删除启动/循环调用，`SetWorkArea` 方法仅保留定义）。`ABM_SETSTATE`/`ABM_REMOVE`/注册表广播在 Win11 均无效且会被 Explorer 覆盖；需重启（或重启 Explorer）让 auto-hide 生效。
+- **启动链**：`shell-start.ps1` 不再调用 `taskbar-hide.ps1 -Action show`（该脚本 ABM_SETSTATE(2) 会关闭 auto-hide 恢复 1032）；autohide 删除 `EnsureTaskbarVisible()` 调用；`show` 大栏不再依赖 ABM_SETSTATE；`StuckRects3 byte8=3` 重启后保持。
+- **大栏显示（Start）**：auto-hide 任务栏隐藏时在 y=1078；Start 打开不会自动升起，`SetWindowPos` 普通调用会被弹回；改用 `SetWindowPos(h, TOPMOST, 0,1032,1920,48, SWP_NOSENDCHANGING(0x0400)|SWP_NOACTIVATE|SWP_SHOWWINDOW)` 可保持升起；`ShowWinbar(true)` 先 alpha255 + 该 SetWindowPos；`ShowWinbar(false)` alpha0 + SWP_TRANSPARENT，auto-hide 自动回 y=1078。大栏规则 `$wantBig = $startOpen -and (-not $game)`（最大化时不再显示大栏；max 满 1096）。
+- **实测（05:57 重启，06:03–06:04）**：workarea `0,0,1920,1080`（8×500ms 采样唯一值）；start 收起/展开、最大/还原、游戏模式 ON/OFF 全程 1080；DSH 还原 `236,123,1296×828` ↔ 最大化 `-8,-8,1936×1096`；Start tray 1078→1032, ex 0x800A8→0x80088；Esc 后 1032→1078；大栏渲染正常（`_v025_final_start.png`）；Win+G 遮罩（hud.off 切换）、Ctrl+Alt+G 游戏模式正常；游戏模式 tray 1032 alpha255、HUD 显示（FPS 需管理员快捷方式，collector_offline）。`auto-hide` 开启时鼠标移至底边也会显示任务栏（原生行为）。
+- **清理**：VRChat 缓存 25.0GB（Cache-WindowsPlayer + TextureDiskCache，世界/个人数据/日志/Tools 保留）；NVIDIA DXCache/GLCache；O:\Temp 的 WinGet/.net/PCL/GameRuntimeDoctor/wezterm 等；旧主题 zip（保留 v0.23）；删除 `docs/hud_presentmon.csv`（584MB 旧采集残留）。FL Studio Mobile 采样/工程、`llm.vhdx`、`550W_TEMP.vhd` 未动。清理后 C: 26.74GB free→重启后 8.46GB 为用户自己部署 Horizon Minecraft 所致。
+- **备注**：重启 Explorer 后任务栏 XAML 会空白，需重启恢复；auto-hide 设置重启后保持。v0.24 的“1032 方案”未发布。
+
+## v0.24 — 2026-12-22 04:18（重启后 workarea 1080↔1032 横跳修复）
+
+- **现象（重启后）**：04:11:34 开机；autohide v0.23 04:12:19 启动；`workarea startup -> 1080 ok=True now=0,0,1920,1032`（返回 ok 但值仍是 1032）；随后循环每 2s 重试，`SetWorkArea` 短暂生效又被 AppBar 毫秒级拉回 → 外部采样看到 1080↔1032 横跳、窗口抖动（日志因写后才读仍为 1032 而几乎不记录）。重启后任务栏 XAML 已恢复渲染（天气/光环开始/搜索/图标/托盘正常）。
+- **修复**：删除 PowerShell 侧**所有** `[HoshinoAutoHide]::SetWorkArea(...)` 调用（启动归一化 + 循环节流重试；game mode 已无）；不再尝试 1080。workarea 完全交给 Windows AppBar → 稳定 `0,0,1920,1032`。
+- **大栏规则**：`$wantBig = ($startOpen -or $max) -and (-not $game)` —— 开始菜单或最大化时显示大栏，占 1032..1080 填满底部；最大化窗口 `-8,-8,1936x1048`（底 1040）与任务栏重叠 8px 无空白；还原/开始菜单关闭后隐藏。仍零窗口强改。
+- **验证**：autohide v0.24（pid 12416→1856）；8s×16 采样 + 后续 5 次采样全部 `0,0,1920,1032`；还原 DSH `312,106,1296x828`（big=False bar=True）→ 最大化 `1936x1048`（big=True bar 后隐藏）→ 均 1032；游戏模式 ON/OFF 均 1032；Win+G 遮罩切换、Ctrl+Alt+G 游戏模式退出/进入均正常；开始菜单 big 切换正常。截图 `docs/screenshots/_v024_max_bottom.png`（本地）。
+- **顺带优化**：poll 80→120ms，`PollHotkeys` 每次最多泵 64 条消息；CPU 由 ~28.6% 降至 ~23.4%（单核百分比）。workarea 不再重试后无额外窗口抖动。
+- **结论**：Windows 11 taskbar AppBar 最终不允许 workarea 保持 1080；此前“稳定 1080”只在特定隐藏状态/旧会话出现，不可靠。现选择稳定优先：原生 1032 + 最大化大栏填底，无横跳无空白。游戏模式同样不改 workarea。
+
 ## v0.23 — 2026-12-22 04:10（游戏 HUD + Win+G 遮罩 + 游戏模式不改 workarea）
 
 - **游戏模式 workarea 修正**：进/出游戏模式不再改 workarea，始终 0..1080（v0.21/0.22 曾临时切 1032，已移除）；游戏模式仅隐藏顶栏/小 Dock、显示原生任务栏、停自动化、HUD 显示。

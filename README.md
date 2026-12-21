@@ -1,7 +1,9 @@
 # Tatsukini-System-HoshinoOS-Theme
 
 > **HoshinoOS for Windows 11** — Zebar 顶栏 + 自动隐藏悬浮 Dock + HoshinoOS 风格的原生 Windows 大底栏。
-> 当前 **v0.23（2026-12-22）**：零窗口强改＋真最大化铺满 1080（workarea 1080，游戏模式也不改）＋**游戏 HUD（刷新率 / 计算帧率 / 实际输出帧率）**＋**Win+G 遮罩开关**＋游戏模式＋静默守护＋精简 Windhawk。
+> 当前 **v0.25（2026-12-22）**：**任务栏自动隐藏 → workarea 原生 1080 稳定**（不调用 SetWorkArea、无横跳）＋零窗口强改＋最大化 `1936×1096` 满 1080＋**游戏 HUD（刷新率 / 计算帧率 / 实际输出帧率）**＋**Win+G 遮罩开关**＋游戏模式＋静默守护＋精简 Windhawk。
+
+> **v0.25（workarea = 1080，稳定）**：v0.24 证明 AppBar 会把 `SetWorkArea(0,1080)` 立刻拉回 1032（重试只会横跳）。v0.25 改为启用 **Windows 原生任务栏自动隐藏**（`HKCU\...\Explorer\StuckRects3` 的 `Settings[8] = 3`，重启后生效）：AppBar 自己把 workarea 稳定在 **`0,0,1920,1080`**，autohide 完全不调用 SetWorkArea。最大化窗口原生 **`-8,-8,1936×1096`** 满 1080；大栏只在开始菜单打开时显示（`ShowWinbar(true)` 用 `SetWindowPos ... SWP_NOSENDCHANGING` 把自动隐藏的任务栏临时升到 `0,1032,1920×48`，Esc 后自动回隐藏）；游戏模式同样不改 workarea。实测重启+运行 1 分钟以上 workarea 始终 1080，Start 大栏正常渲染，Win+G/Ctrl+Alt+G 正常。
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-5FD4DF.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Windows%2011%2025H2-26200-0E2B37.svg)
@@ -16,7 +18,7 @@
 - **小 Dock**（Zebar，436×104，`742,976`）：常驻自动隐藏；鼠标到屏幕最底出现，移出后 450ms 隐藏；大栏显示或游戏模式时强制隐藏。
 - **大 Windows 栏**（原生任务栏，经 Windhawk Taskbar Styler `DockLike` 重绘，`0,1032,1920×48`）：
   - **开始菜单打开** 时显示；其余时间隐形（layered alpha=0，alpha 0↔255 切换）。
-  - 最大化窗口原生铺满 `-8,-8,1936x1096`（0..1080）**不缩窗口、底部无空白**；若 workarea 1080 被 AppBar 拒绝，则自动回退“最大化时显示大栏”填 `1032..1080`。
+  - 任务栏自动隐藏（v0.25）→ workarea 由 Windows 原生保持 **`0,0,1920,1080`**；真最大化窗口 **`-8,-8,1936×1096`**；**大栏只在开始菜单时升起显示**（`SWP_NOSENDCHANGING`），关闭菜单自动收回隐藏；无空白、无横跳、无 SetWorkArea。
   - **不修改任何窗口尺寸/位置**。
 - **游戏模式**（顶栏最左按钮 / `Ctrl+Alt+G`）：一键暂停全部自动操作，恢复原生 Windows 任务栏与普通窗口管理。
 - **游戏 HUD（v0.23）**：游戏模式右上角叠加层，显示 **刷新率 / 计算帧率（Presented FPS）/ 实际输出帧率（Displayed FPS）**；`Win+G` 切换遮罩；点击穿透、不抢焦点。
@@ -38,7 +40,7 @@
 | **桌面 `HoshinoOS FPS 采集（管理员）.lnk`** | 双击并同意 UAC → 隐藏启动 FPS 采集（PresentMon）。只需在重启后/首次使用前运行一次；不运行则 HUD 仍显示刷新率，FPS 为 `--`。 |
 | **桌面 `HoshinoOS 游戏模式开关.lnk`** | 切换游戏模式（顶栏不可用时的备用；点一次切换）。 |
 | **按 Win** | 原生开始菜单 + 大栏（大栏只在开始菜单时出现）。关闭开始菜单后，大栏隐藏，小 Dock 回到自动隐藏。 |
-| **最大化窗口** | 真 `WS_MAXIMIZE` 原生铺满 `0..1080`（`-8,-8,1936x1096`），还原按钮正常；大栏保持隐藏（仅开始菜单时出现）；还原后回到原尺寸。 |
+| **最大化窗口** | 真 `WS_MAXIMIZE` 原生 **`-8,-8,1936×1096`** 铺满 1080；大栏不显示（任务栏 auto-hide）；还原按钮正常、回到原尺寸。 |
 | **鼠标触底** | 小 Dock 出现；移到 y<966 后 450ms 隐藏（在 Dock 顶 976 上方 10px 内保持）。最大化时不会唤出小 Dock（大栏常显）。 |
 | **鼠标到屏幕最上** | 顶栏临时出现；无最大化/无顶部遮挡时顶栏常显。 |
 
@@ -55,7 +57,7 @@
 - 入口：**顶栏最左按钮** / 桌面快捷方式 / `Ctrl+Alt+G`。
 - 开启后：
   - 隐藏顶栏与小 Dock；**恢复原生 Windows 任务栏**（未重绘的、可正常点击的）
-  - **停止所有窗口/工作区/大栏自动操作**（autohide 不再枚举窗口、不再改任务栏层/位置）；**workarea 保持 1080，进入/退出都不改**（v0.23 修正）
+  - **停止所有窗口/工作区/大栏自动操作**（autohide 不再枚举窗口、不再改任务栏层/位置）；**workarea 保持 1080，进入/退出都不改**（auto-hide 原生 1080；完全不调用 SetWorkArea）
   - 不切桌面/虚拟桌面；**壁纸轮换跳过**；Watchdog 不补启 Zebar；UI 音效静默
   - 原生游戏全屏由 Windows 自己处理（独占全屏自动盖住任务栏）
 - 退出：`Ctrl+Alt+G`、桌面快捷方式，或 `tools\game-mode.ps1 -Action off`。
@@ -72,8 +74,8 @@ v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`Exte
 拖窗到底被拉回、下边触底窗口向上长高、最大化弹回、WebView/Web 应用异常。
 **v0.21/v0.22 全部移除窗口强改**：
 - 不调用 `ExtendWindowsToBottom` / `FillMaximizedWindows` / `FitMaximizedWindows`；不对普通窗口 `SetWindowPos`。
-- **workarea 设为 `0,0,1920,1080`**（若被 AppBar 重置则每 2s 节流重设；失败时回退显示大栏填底）；真最大化由系统原生布局 `-8,-8,1936x1096` → 真正铺满整屏 1080、无空白条、无细缝。
-- 大栏只在开始菜单打开时显示（不再在最大化时常显）；极端情况（workarea 1080 被拒 + 最大化）自动显示大栏兜底 `1032..1080`。
+- **完全不调用 `SetWorkArea`**（启动/循环/游戏模式都没有）；v0.25 改用 **Windows 原生任务栏自动隐藏**（`StuckRects3 Settings[8]=3`）→ workarea 稳定为 **`0,0,1920,1080`**；真最大化由系统布局 `-8,-8,1936×1096` 满 1080。
+- **大栏只在开始菜单打开时显示**：`ShowWinbar(true)` 用 `SetWindowPos(..., 0,1032,1920,48, SWP_NOSENDCHANGING)` 临时升起 auto-hide 任务栏；Esc/关闭开始菜单后恢复 auto-hide 隐藏。无空白条、无横跳。
 - 窗口可以正常拖到屏幕底部，不再被拉回或长高。
 
 ### 2. 游戏模式（最大稳定性）
@@ -128,7 +130,7 @@ v0.17–v0.20 曾为“最大化铺满 1080”做 `FillMaximizedWindows`、`Exte
 ## 兼容性与已知限制
 
 1. **任务栏 XAML 只在“全新登录/重启后的首次渲染”可靠**：`ShowWindow` 隐藏/显示任务栏或重启 Explorer 可能让任务栏空白（窗口可见、不绘制）。v0.21 不再对任务栏调用 `ShowWindow`，仅 alpha 切换；若仍遇到空白 → 重启 Windows，不要反复重启 Explorer。
-2. **最大化与底部空白（v0.22）**：正常用 workarea `0..1080`，真最大化 `1936x1096` 铺满整屏；大栏只在开始菜单时出现。若某次 AppBar 拒绝 workarea 1080，代码自动回退为“最大化时显示大栏”填 `1032..1080`（不会空白）。`workarea` 被重置时的重试日志见 `docs\autohide.log`（`workarea -> 1080 ok=...`）；若反复失败可重启 Windows。
+2. **workarea 与底部空白（v0.25，1080 稳定）**：v0.23 的 2s SetWorkArea 重试被 AppBar 打回 → 横跳；v0.24 停在 1032；v0.25 启用 **Windows 任务栏自动隐藏**（`StuckRects3 Settings[8]=3`，`shell-start` 不再调用 `taskbar-hide.ps1 -Action show`，autohide 也不再 ABM_SETSTATE(2)）→ AppBar 原生把 workarea 设为 **1080**，不调用 SetWorkArea、不横跳。最大化 `1936×1096`；大栏只在 Start 时用 `SWP_NOSENDCHANGING` 升起；游戏模式同样 1080。日志不应再出现 `workarea -> 1080` / `workarea startup`。
 3. **Windhawk 精简**：Start/通知/Explorer/标题栏/标题栏按钮恢复原生；大栏的 DockLike 样式来自 Taskbar Styler，仍保留。想恢复某模组可 `windhawk-cli mod enable <id>`，但可能重新引入 Web 应用/Explorer 兼容问题（尤其 `auto-custom-titlebar-colors` 与 `caption-buttons-customizer`）。
 4. **1920×1080 与用户路径写死**：`C:\Users\tatsukini\Desktop\HoshinoOS`、`tools/run-hidden.vbs`、Zebar/Windhawk/Python 路径、`topbar-autohide.ps1` 的 1920/1080/1032/976/742/436/top 42；换机器/分辨率/用户名请按 [docs/SETUP.md](docs/SETUP.md) 修改。
 5. **没有运行 GlazeWM**（3.10.1 曾反复 0xC0000409）；窗口管理是原生 Windows；Zebar 仍工作。GlazeWM 的 `~/.glzr/glazewm/config.yaml` 仍保留，但 `startup_commands: []`。
@@ -207,7 +209,7 @@ Tatsukini-System-HoshinoOS-Theme/
 ### v0.23 备注（HUD / FPS）
 - HUD 的 FPS 需要桌面 `HoshinoOS FPS 采集（管理员）` 一次 UAC 提权；不运行则只显示刷新率。
 - `Win+G` 已解绑 Game Bar（Windhawk `disable-windows-shortcuts` 仅 DisableWinG），由低级键盘钩子接管；Win 键原生。
-- 游戏模式不改 workarea（始终 1080）；最大化窗口 `1936x1096`，大栏只在开始菜单时显示。
+- 游戏模式不改 workarea（auto-hide 原生 1080）；最大化窗口 `1936×1096`，大栏只在开始菜单时升起显示。
 - `tools/presentmon/` 为 Intel PresentMon 2.6.1（MIT）；许可证/第三方声明随附；`tools/presentmon` 仅用于 HUD 采集，不随开机启动。
 
 ## 版本记录
@@ -226,16 +228,26 @@ Tatsukini-System-HoshinoOS-Theme/
   - **稳定性**：Safe-Log（IO 异常不再杀 autohide）、状态日志去 cursor、1MB 轮转、heartbeat；修 22:08 PowerShell 崩溃根因。
   - **兼容性**：禁用 5 个高风险 Windhawk 模组（全局标题栏/DWM 按钮/Explorer/Start/通知），只留 Taskbar Styler + Clock + Remove arrows；配合零窗口强改修复 NEON SCOPE / MIXLINE 等 Web 应用。
   - 实测见上；任务栏 XAML 恢复与大栏视觉需重启后复核。
-- **v0.22（当前）**：
+- **v0.22**：
   - 修正 v0.21 的“最大化只剩 1032 高 + 大栏填底”带来的全屏空白/视野损失：workarea 恢复 1080（每 2s 节流重试），真最大化 `1936x1096` 铺满整屏；大栏只在开始菜单时显示；workarea 1080 失败时自动回退大栏填底。
   - 仍保持**零窗口强改**（无 Extend/Fill/Fit/SetWindowPos 普通窗口）；已实测当前会话 DSH 最大化立即铺满 1080、无空白条；还原/再最大化、开始菜单、游戏模式（1032↔1080）全部通过。
-- **v0.23（当前）**：
+- **v0.23**：
   - **游戏 HUD**：右上角 Zebar `hud` widget（300×104，点击穿透）：刷新率（DWM）/ 计算帧率（Presented FPS）/ 实际输出帧率（Displayed FPS）/ 目标进程。`soundd /hud` + `daemon/hud_collector.py`（PresentMon 2.6.1 采集，游戏模式内运行、退出即停）；`Win+G` 切换遮罩。
   - **Win+G 解绑 Xbox Game Bar**：Windhawk `disable-windows-shortcuts` 设置 `DisableWinKey=0 / DisableCtrlEsc=0 / DisableWinG=1`；autohide 低级键盘钩子接管 Win+G（HUD 遮罩）与 Ctrl+Alt+G（游戏模式）；Win 单独按原生开开始菜单。
   - **游戏模式不再改 workarea**：进/出均保持 1080（修正 v0.21 的 1032 切换）；workarea 1080 与真最大化 `1936x1096` 全程保持；游戏模式仅隐藏顶栏/小 Dock、显示原生任务栏、停自动化、显示 HUD。
   - FPS 采集需 **UAC 提权交互进程**（PresentMon 对计划任务/CreateProcessAsUser token 报 ETW access denied）；提供桌面快捷方式 `HoshinoOS FPS 采集（管理员）`（VBS→runas→隐藏 collector）；失败的 SYSTEM 计划任务已移除。不启动则 HUD 仍显示刷新率，FPS 为 `--`。
   - 实测：`/hud` 返回 `refresh=75.0, computed/output/target/collector=true`（真实数据随前景应用变化，如 cloudmusic 78.1/2.7、msedgewebview2 2.0/1.6）；Win+G 遮罩隐藏/显示；Ctrl+Alt+G 退出/进入游戏模式；桌面快捷方式 UAC 启动 collector 成功；游戏模式进出 workarea 保持 1080。
   - 仍待重启：任务栏 XAML 恢复、大栏视觉（Win 键）、NEON SCOPE / MIXLINE 重试。已知限制：FPS 采集每次重启后需重新双击管理员快捷方式（UAC）。
+- **v0.24（历史，已被 v0.25 取代）**：
+  - **删除所有 `SetWorkArea` 调用**（启动/循环/游戏模式）；不再重试 1080。实测重启后 AppBar 立即拉回 1032，重试造成 1080↔1032 横跳；现在 workarea 恒为原生 `0,0,1920,1032`（8s+ 采样唯一值；还原/最大化/开始菜单/游戏模式切换均不变）。
+  - 大栏规则恢复为 `($startOpen -or $max) -and (-not $game)`：最大化窗口 `1936×1048` 时大栏渲染于 1032..1080 填底（重启后任务栏 XAML 已恢复；截图 `_v024_max_bottom.png`）；无空白条、无窗口强改。
+  - 热键 hook 正常（Win+G 遮罩、Ctrl+Alt+G 游戏模式）；轮询 80→120ms + 每次最多泵 64 条消息，CPU 单核 ~23–29%。
+  - 重启后实测：`autohide v0.24 start pid=12416→1856`，workarea 稳定 1032，任务栏正常绘制，Win+G / Ctrl+Alt+G 正常，游戏模式 ON/OFF workarea 均 1032。
+- **v0.25（当前，auto-hide → workarea 1080 稳定）**：
+  - 运行 `StuckRects3 Settings[8]=3` 启用 Windows 原生任务栏自动隐藏（需重启生效）；`shell-start` 不再 `taskbar-hide show`（其 ABM_SETSTATE(2) 会关 auto-hide）；autohide 删除 EnsureTaskbarVisible/ABM_SETSTATE 调用；仍无任何 SetWorkArea。
+  - 大栏只在开始菜单显示：`ShowWinbar(true)` 用 `SetWindowPos(h, TOPMOST, 0,1032,1920,48, SWP_NOSENDCHANGING|NOACTIVATE|SHOWWINDOW)` 临时升起 auto-hide 任务栏；`ShowWinbar(false)` 接 alpha0，auto-hide 收回 y=1078。
+  - 重启后实测（05:57 开机，06:04 验证）：`autohide v0.25`、workarea **1080**（8 次采样唯一值；还原/最大化/Start/Esc/游戏模式 ON/OFF 全保持）；DSH 还原 `236,123,1296×828` ↔ 最大化 **`-8,-8,1936×1096`**；Start 时 tray 1078→1032 显示大栏（截图 `_v025_final_start.png`，天气/光环/搜索/应用/托盘正常），Esc 后 tray 回 1078；Win+G 遮罩、Ctrl+Alt+G 游戏模式正常；HUD 显示刷新率 75（FPS 需桌面“FPS 采集（管理员）”快捷方式，`collector_offline` 时显示 -- 与提示）。
+  - 注意：Windows 重启 Explorer 后任务栏 XAML 可能暂时空白，再重启即可恢复（auto-hide 设置会保持）。
 
 ---
 

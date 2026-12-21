@@ -322,3 +322,19 @@ Register-ScheduledTask -TaskName 'HoshinoOS Wallpaper' -Action $wa -Trigger @($t
   - 诊断日志：`docs\hud_collector.log`、`docs\hud_presentmon.err`、`docs\hud_elev_launch.log`、`daemon\soundd.log`；`GET http://127.0.0.1:57822/hud` 看 JSON。
 - **Win+G 解绑**：Windhawk `disable-windows-shortcuts` 启用，`DisableWinKey=0`、`DisableCtrlEsc=0`、`DisableWinG=1`；`apply-taskbar-style.ps1` 每次启动写入。Windhawk enabled（4）：windows-11-taskbar-styler、taskbar-clock-customization、remove-shortcut-arrows、disable-windows-shortcuts。其余 5 个仍禁用。
 - 实测：快捷方式启动 collector → `/hud` 真实数据；Win+G 遮罩；Ctrl+Alt+G 进出游戏模式；退出停 PresentMon/HUD 隐藏/workarea 1080。
+
+## 15. v0.24 workarea 横跳修复（覆盖前面所有 workarea 1080 描述）
+
+- 重启后 AppBar 立即把 `SetWorkArea(0,1080)` 拉回 1032；v0.23 每 2s 重试造成 1080↔1032 横跳。**v0.24 不再调用 SetWorkArea**：workarea 稳定原生 `0,0,1920,1032`（启动、最大化/还原、开始菜单、游戏模式均不变）。
+- 大栏：`$wantBig = ($startOpen -or $max) -and (-not $game)`；最大化 `1936×1048` 时大栏显示并占 `1032..1080` 填底；还原/关闭开始菜单隐藏。仍无窗口强改（无 Extend/Fill/Fit/SetWindowPos 普通窗口）。
+- 日志：v0.24 不应再出现 `workarea startup -> 1080` / `workarea -> 1080` / `extended normal windows` / `fill-screen`。`autohide v0.24 start` 正常。
+- 不需要针对 workarea 做任何手动设置；如仍见 1080↔1032 → 运行的是旧脚本。
+- 已知取舍：无法让 taskbar AppBar 的长久 workarea 保持 1080；当前方案最大化大栏填底、无空白、无横跳。
+
+## 16. v0.25 workarea 1080（auto-hide；覆盖 v0.24 的 1032 描述）
+
+- **v0.25 用 Windows 原生任务栏自动隐藏**得到稳定 1080：`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3` 的 `Settings[8]=3`（02=始终显示、03=自动隐藏）；重启后生效。此时 taskbar 滑到 y=1078（隐藏），workarea 原生 `0,0,1920,1080`；max 窗口 `1936×1096` 满 1080。
+- **不要**再让启动链调用 `taskbar-hide.ps1 -Action show`（ABM_SETSTATE(2)）或 autohide 的 EnsureTaskbarVisible/ABM_SETSTATE(2)；否则 auto-hide 失效，workarea 回 1032。
+- 大栏：只在开始菜单显示；`ShowWinbar(true)` 用 `SetWindowPos(TOPMOST,0,1032,1920,48, SWP_NOSENDCHANGING)` 顶起 auto-hide 任务栏，Esc 后自动隐藏；`ShowWinbar(false)` alpha0。截图 `_v025_final_start.png`。
+- Win11 上 `ABM_SETSTATE`/`ABM_REMOVE`/`WM_SETTINGCHANGE` 对该设置无效；改注册表需重启（或重启 Explorer，但会令任务栏 XAML 空白，需再重启）。重启后 `autohide v0.25`、workarea 1080；实测 Start/Esc、最大化/还原、游戏模式均 1080；Win+G/Ctrl+Alt+G 正常。
+- 清理记录：删 VRChat 下载缓存（Cache-WindowsPlayer/TextureDiskCache，约 25GB）、NVIDIA DXCache/GLCache、O:\Temp 的 WinGet/.net/PCL/GameRuntimeDoctor/wezterm、旧主题 zip（保留 v0.23）、`docs/hud_presentmon.csv`（584MB）；FL Studio Mobile/llm.vhdx/550W_TEMP.vhd 未动。C: 清理后 26.74GB free；重启后 8.46GB free 系用户 Horizon Minecraft 部署。
